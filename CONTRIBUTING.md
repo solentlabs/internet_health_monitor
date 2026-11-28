@@ -13,6 +13,10 @@ are all welcome.
   start a [Discussion](https://github.com/solentlabs/internet_health_monitor/discussions/new?category=ideas),
   not an issue or a pull request. Issues are for features whose shape is
   already clear; Discussions are for shaping the idea.
+- **Building an idea already listed:** pick one from
+  [ROADMAP.md § Ideas](docs/ROADMAP.md#ideas) and comment on its
+  Discussion before writing code, saying you are taking it. The shape is
+  agreed there first: its use case, then its decision (ADR-011).
 - **Core changes** (`packages/internet_health_monitor_core/`): start a
   Discussion whatever the size. Core is the measurement engine every
   reading depends on, and its command line is used on its own.
@@ -145,6 +149,8 @@ to any contribution made with one:
 - **Read every line of the diff** before committing. Disclosure is not
   a substitute for reading.
 - **One thread, one ask.** Three unrelated requests are three threads.
+  Don't announce follow-up work ("I'll also send X next"): it claims
+  scope nobody has agreed.
 
 A contribution that skips these gets the same short reply every time:
 

@@ -32,5 +32,6 @@ Related to #
 - [ ] Specs and docs changed first, then code (CONTRIBUTING.md § How changes are made)
 - [ ] A failing test came first; tests are table-driven and use no real network or personal data
 - [ ] `CHANGELOG.md` has an entry under `[Unreleased]` for code changes (CI checks it)
-- [ ] Every commit is `type(scope): description` (CI checks each one)
+- [ ] Every commit is `type(scope): description` and AI-agent scaffolding commits are squashed (CI checks each one)
+- [ ] If an AI assistant helped: named it and its role in the Description, and read every line of the diff (CONTRIBUTING.md § AI-assisted contributions)
 - [ ] `make check` and `make test-all` pass locally

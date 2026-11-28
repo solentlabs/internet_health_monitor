@@ -186,16 +186,25 @@ Decided 2026-11-19: build both, as diagnostic sensors.
 
 ---
 
-## After 0.1.0
+## Ideas
 
-IHM stays on 0.x for now: it is in the Marketplace but not yet
-promoted. Below, in priority order; each starts only when its gate is
-met.
+What could come next, in no order yet: how many people ask for each
+sets the order. Vote, or add an idea, in
+[Discussions § Ideas](https://github.com/solentlabs/internet_health_monitor/discussions/categories/ideas).
+Before one is built it needs a use case in USE_CASES.md and a decision
+in ARCHITECTURE_DECISIONS.md (ADR-011). Every idea keeps IHM's rules:
+each sensor reports one measured value, no composite scores (ADR-004),
+and outside services only by the user's choice (ADR-006).
 
-| # | Item | Gate |
-| - | ---- | ---- |
-| 1 | **DNS resolver comparison** (decided 2026-11-23): opt-in, the same uncached lookup timed against a few public resolvers beside the user's own, one sensor each, and its own card part | A use case asks for it; then its ADR and each provider's terms for DNS queries, since it is a new outside service (ADR-006) |
-| 2 | **IPv6** | A user who needs it; ADR-014 names where it would be added |
+| Idea | What it would tell you | Notes |
+| ---- | ---------------------- | ----- |
+| [**Outage history**](https://github.com/solentlabs/internet_health_monitor/discussions/16) | How often the internet or the gateway dropped, for how long, when the last drop was, and uptime over 24 hours and 30 days | Built on the reachable sensors IHM already has. Until then: .github/README.md § Outage Report |
+| [**Path snapshot on outage**](https://github.com/solentlabs/internet_health_monitor/discussions/17) | Which hop stopped answering when the internet dropped | One traceroute when Internet reachable turns off |
+| [**Latency spread**](https://github.com/solentlabs/internet_health_monitor/discussions/18) | The slow pings, not only the average: for example the 95th percentile over an hour | Needs a window longer than one poll |
+| [**Packet loss over a window**](https://github.com/solentlabs/internet_health_monitor/discussions/19) | Loss over the last hour in fine steps, beside each poll's loss | Until then: raise Pings per target (.github/README.md § Known Limitations) |
+| [**Multi-WAN and failover**](https://github.com/solentlabs/internet_health_monitor/discussions/20) | Which connection is in use, and when it switched | Needs a way to tell connections apart from the HA host |
+| [**DNS resolver comparison**](https://github.com/solentlabs/internet_health_monitor/discussions/21) | The same uncached lookup timed against a few public resolvers beside your own, one sensor each, and its own card part (shaped 2026-11-23) | A new outside service: its ADR and each provider's terms for DNS queries first (ADR-006) |
+| [**IPv6**](https://github.com/solentlabs/internet_health_monitor/discussions/22) | The IPv6 path, which may differ from the IPv4 one | ADR-014 names where it would be added |
 
 ## Not Built
 
@@ -222,5 +231,5 @@ ARCHITECTURE_DECISIONS.md § ADR-011.
 ---
 
 *Created: 2025-11-28*
-*Updated: 2026-11-24*
+*Updated: 2026-11-28*
 *Status: 0.1.1 released and in HACS's default list, not yet promoted; soaking (Path to Release complete)*

@@ -12,12 +12,12 @@ title: Network Health
 entities:
   - entity: sensor.internet_health_hop_1_latency_gateway
     name: Gateway
-  - entity: sensor.internet_health_hop_1_latency_gateway
-    name: Hop 1
   - entity: sensor.internet_health_hop_2_latency_isp
     name: Hop 2
   - entity: sensor.internet_health_hop_3_latency
     name: Hop 3
+  - entity: sensor.internet_health_internet_latency
+    name: Internet
   - entity: sensor.internet_health_dns_latency
     name: DNS
 ```
@@ -37,6 +37,8 @@ entities:
     name: Hop 2 (ISP)
   - entity: sensor.internet_health_hop_3_latency
     name: Hop 3
+  - entity: sensor.internet_health_internet_latency
+    name: Internet
   - entity: sensor.internet_health_dns_latency
     name: DNS
 ```
@@ -70,12 +72,15 @@ cards:
     entity: sensor.internet_health_hop_1_packet_loss_gateway
     name: Packet Loss
     min: 0
-    max: 10
+    max: 100
     severity:
       green: 0
       yellow: 1
-      red: 5
+      red: 34
 ```
+
+With the default 3 pings a poll, one lost reply reads 33% (yellow); red
+needs two.
 
 ## Mini Graph Card (HACS)
 
@@ -123,12 +128,12 @@ entities:
   - entity: sensor.internet_health_hop_1_jitter_gateway
   - entity: sensor.internet_health_hop_1_packet_loss_gateway
   - type: divider
-  - entity: sensor.internet_health_hop_1_latency_gateway
-    name: Hop 1 (Gateway)
   - entity: sensor.internet_health_hop_2_latency_isp
     name: Hop 2 (ISP)
   - entity: sensor.internet_health_hop_3_latency
     name: Hop 3
+  - entity: sensor.internet_health_internet_latency
+    name: Internet
   - type: divider
   - entity: sensor.internet_health_dns_latency
   - type: divider
@@ -140,22 +145,25 @@ entities:
 
 ## Conditional Card for Alerts
 
-Show a card only when there are issues:
+Show a card only while the internet is unreachable:
 
 ```yaml
 type: conditional
 conditions:
-  - entity: sensor.internet_health_hop_1_packet_loss_gateway
-    state_not: "0.0"
+  - condition: state
+    entity: binary_sensor.internet_health_internet_reachable
+    state: "off"
 card:
   type: markdown
   content: >
-    ## Network Issues Detected
+    ## Internet Down
 
-    Packet loss: {{ states('sensor.internet_health_hop_1_packet_loss_gateway') }}%
-
-    Gateway latency: {{ states('sensor.internet_health_hop_1_latency_gateway') }}ms
+    Gateway: {{ 'reachable' if is_state('binary_sensor.internet_health_gateway_reachable', 'on') else 'unreachable' }}
 ```
+
+The reachable sensors re-check before turning off, so one lost ping does
+not show the card; a packet loss sensor would, since one lost reply of
+three reads 33%.
 
 ## Network Path Visualization
 
@@ -222,11 +230,11 @@ cards:
         entity: sensor.internet_health_hop_1_packet_loss_gateway
         name: Loss %
         min: 0
-        max: 5
+        max: 100
         severity:
           green: 0
           yellow: 1
-          red: 2
+          red: 34
       - type: gauge
         entity: sensor.internet_health_hop_1_jitter_gateway
         name: Jitter
@@ -286,9 +294,13 @@ template:
         state: >
           {{ is_state('binary_sensor.internet_health_gateway_reachable', 'on')
              and is_state('binary_sensor.internet_health_internet_reachable', 'on')
-             and states('sensor.internet_health_hop_2_latency_isp') | float(9999) < 50
-             and states('sensor.internet_health_hop_1_packet_loss_gateway') | float(100) < 1 }}
+             and states('sensor.internet_health_internet_latency') | float(9999) < 50
+             and states('sensor.internet_health_internet_packet_loss') | float(100) < 1 }}
 ```
+
+It reads the internet reference rather than hop 2: a router may answer
+pings to itself slowly while traffic through it is fine (README
+§ Known Limitations).
 
 Because each input stays its own entity, a history graph still shows
 which one went wrong.
@@ -297,54 +309,61 @@ which one went wrong.
 
 ## Automation Examples
 
+Replace `notify.mobile_app_your_phone` with your phone's notify action.
+For an outage report with its length, see the README's
+[Outage Report](https://github.com/solentlabs/internet_health_monitor#outage-report).
+
 ### Alert on High Latency
 
 ```yaml
 alias: "Network: High Latency Alert"
-trigger:
-  - platform: numeric_state
-    entity_id: sensor.internet_health_hop_2_latency_isp
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.internet_health_internet_latency
     above: 100
     for:
       minutes: 5
-action:
-  - service: notify.mobile_app
+actions:
+  - action: notify.mobile_app_your_phone
     data:
-      message: "ISP latency is high: {{ states('sensor.internet_health_hop_2_latency_isp') }}ms"
       title: "Network Alert"
+      message: "Internet latency is high: {{ states('sensor.internet_health_internet_latency') }} ms"
 ```
 
 ### Alert on Packet Loss
 
 ```yaml
 alias: "Network: Packet Loss Alert"
-trigger:
-  - platform: numeric_state
-    entity_id: sensor.internet_health_hop_1_packet_loss_gateway
-    above: 1
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.internet_health_internet_packet_loss
+    above: 0
     for:
-      minutes: 2
-action:
-  - service: notify.mobile_app
+      minutes: 5
+actions:
+  - action: notify.mobile_app_your_phone
     data:
-      message: "Packet loss detected: {{ states('sensor.internet_health_hop_1_packet_loss_gateway') }}%"
       title: "Network Issue"
+      message: "Packet loss for 5 minutes: {{ states('sensor.internet_health_internet_packet_loss') }}%"
 ```
+
+Loss must last 5 polls in a row, so one lost reply (33% with 3 pings)
+does not alert.
 
 ### Daily Network Health Report
 
 ```yaml
 alias: "Network: Daily Health Report"
-trigger:
-  - platform: time
+triggers:
+  - trigger: time
     at: "08:00:00"
-action:
-  - service: notify.mobile_app
+actions:
+  - action: notify.mobile_app_your_phone
     data:
       title: "Daily Network Report"
       message: >
-        Gateway: {{ states('sensor.internet_health_hop_1_latency_gateway') }}ms
-        ISP: {{ states('sensor.internet_health_hop_2_latency_isp') }}ms
-        DNS: {{ states('sensor.internet_health_dns_latency') }}ms
-        Loss: {{ states('sensor.internet_health_hop_1_packet_loss_gateway') }}%
+        Gateway: {{ states('sensor.internet_health_hop_1_latency_gateway') }} ms
+        ISP: {{ states('sensor.internet_health_hop_2_latency_isp') }} ms
+        Internet: {{ states('sensor.internet_health_internet_latency') }} ms
+        DNS: {{ states('sensor.internet_health_dns_latency') }} ms
 ```
