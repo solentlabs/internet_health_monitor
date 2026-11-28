@@ -198,13 +198,13 @@ and outside services only by the user's choice (ADR-006).
 
 | Idea | What it would tell you | Notes |
 | ---- | ---------------------- | ----- |
-| **Outage history** | How often the internet or the gateway dropped, for how long, when the last drop was, and uptime over 24 hours and 30 days | Built on the reachable sensors IHM already has. Until then: .github/README.md § Outage Report |
-| **Path snapshot on outage** | Which hop stopped answering when the internet dropped | One traceroute when Internet reachable turns off |
-| **Latency spread** | The slow pings, not only the average: for example the 95th percentile over an hour | Needs a window longer than one poll |
-| **Packet loss over a window** | Loss over the last hour in fine steps, beside each poll's loss | Until then: raise Pings per target (.github/README.md § Known Limitations) |
-| **Multi-WAN and failover** | Which connection is in use, and when it switched | Needs a way to tell connections apart from the HA host |
-| **DNS resolver comparison** | The same uncached lookup timed against a few public resolvers beside your own, one sensor each, and its own card part (shaped 2026-11-23) | A new outside service: its ADR and each provider's terms for DNS queries first (ADR-006) |
-| **IPv6** | The IPv6 path, which may differ from the IPv4 one | ADR-014 names where it would be added |
+| [**Outage history**](https://github.com/solentlabs/internet_health_monitor/discussions/16) | How often the internet or the gateway dropped, for how long, when the last drop was, and uptime over 24 hours and 30 days | Built on the reachable sensors IHM already has. Until then: .github/README.md § Outage Report |
+| [**Path snapshot on outage**](https://github.com/solentlabs/internet_health_monitor/discussions/17) | Which hop stopped answering when the internet dropped | One traceroute when Internet reachable turns off |
+| [**Latency spread**](https://github.com/solentlabs/internet_health_monitor/discussions/18) | The slow pings, not only the average: for example the 95th percentile over an hour | Needs a window longer than one poll |
+| [**Packet loss over a window**](https://github.com/solentlabs/internet_health_monitor/discussions/19) | Loss over the last hour in fine steps, beside each poll's loss | Until then: raise Pings per target (.github/README.md § Known Limitations) |
+| [**Multi-WAN and failover**](https://github.com/solentlabs/internet_health_monitor/discussions/20) | Which connection is in use, and when it switched | Needs a way to tell connections apart from the HA host |
+| [**DNS resolver comparison**](https://github.com/solentlabs/internet_health_monitor/discussions/21) | The same uncached lookup timed against a few public resolvers beside your own, one sensor each, and its own card part (shaped 2026-11-23) | A new outside service: its ADR and each provider's terms for DNS queries first (ADR-006) |
+| [**IPv6**](https://github.com/solentlabs/internet_health_monitor/discussions/22) | The IPv6 path, which may differ from the IPv4 one | ADR-014 names where it would be added |
 
 ## Not Built
 
