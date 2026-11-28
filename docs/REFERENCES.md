@@ -595,11 +595,35 @@ tables (schema 53, HA 2026.10), SQLite, vacuumed before each size.
   12.1 and 7.5 MB. Their 5-minute rows, kept 10 days: 2.4 to 4.7 MB,
   held level.
 
+## R29. Reading hop latency and loss
+
+Read 2026-11-28 [V]:
+
+- RFC 1812 § 4.3.2.8, *Rate Limiting*
+  (<https://www.rfc-editor.org/rfc/rfc1812.txt>): "A router SHOULD also
+  be able to limit the rate at which it sends other sorts of" ICMP
+  messages; the discussion names the cost, "The use of router resources
+  (e.g., memory, CPU time)", and says "a router may limit the frequency
+  at which some other sorts of messages, such as ICMP Echo Replies" are
+  sent.
+- Akamai (formerly Linode), *Diagnosing Network Issues with MTR*,
+  updated 2018-05-10
+  (<https://www.akamai.com/cloud/guides/diagnosing-network-issues-with-mtr/>),
+  cite only: "it is common practice among some service providers to
+  rate limit the ICMP traffic that MTR uses"; "If the loss continues
+  for more than one hop, than it is possible that there is some packet
+  loss or routing issues"; "When different amounts of loss are
+  reported, always trust the reports from later hops"; "ICMP rate
+  limiting can also create the appearance of latency"; "Consider the
+  latency to the final hop when evaluating an MTR report."
+
 ## Open Verification Items
 
 1. Whether ISP routers deprioritize ICMP aimed at themselves, making a
    stable host just past the first hop the better bloat target
-   (ADR-001). Needs a citation.
+   (ADR-001). R29 shows rate limiting of echo replies is permitted and
+   common, which can inflate a hop's reading; whether that makes hop 2 a
+   poor bloat target still needs a citation.
 2. Probe cadence needed to catch bloat spikes; about 1 ping/s is an
    estimate, not a source (ADR-001).
 3. Field check of the passive method on the motivating household: done

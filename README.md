@@ -39,6 +39,7 @@ Pings and traceroutes go to your router, your ISP's next two routers and the int
 - [Speed tests and data use](https://github.com/solentlabs/internet_health_monitor#speed-testing): the services compared, and how much data a test uses
 - [Troubleshooting](https://github.com/solentlabs/internet_health_monitor#troubleshooting): missing hops, missing tools, reporting a problem
 - [Changelog](https://github.com/solentlabs/internet_health_monitor/blob/main/CHANGELOG.md): what changed in each release
+- [Ideas](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/ROADMAP.md#ideas): what could come next; vote for the ones you want, or add your own, in [Discussions](https://github.com/solentlabs/internet_health_monitor/discussions/categories/ideas)
 
 ## Support
 

@@ -565,6 +565,36 @@ entities:
   - entity: button.internet_health_refresh_diagnostics
 ```
 
+## Automation Examples
+
+### Outage Report
+
+IHM sends no alerts of its own. This automation reports each internet
+outage once the connection is back, with how long it lasted; a message
+sent while the connection is down may never arrive. Swap the action for
+your phone's notify action to get it there.
+
+```yaml
+automation:
+  - alias: Report internet outages
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.internet_health_internet_reachable
+        from: "off"
+        to: "on"
+    actions:
+      - action: persistent_notification.create
+        data:
+          title: Internet back
+          message: >
+            Down for
+            {{ ((now() - trigger.from_state.last_changed).total_seconds() / 60) | round(0) | int }}
+            minutes, from {{ as_local(trigger.from_state.last_changed).strftime('%H:%M') }}.
+```
+
+`from: "off"` keeps a restart, which passes through unavailable, from
+reporting an outage.
+
 ## Requirements
 
 - Home Assistant 2026.10.0 or newer, on a Linux host (HA OS, Container, Supervised or Core)
@@ -589,8 +619,27 @@ entities:
 - **Some routers never answer.** A router that ignores traceroute or ping
   leaves its hop unknown or shows 100% loss, even when traffic passes through
   it normally.
+- **A hop can show more latency or loss than the hops after it.** Routers
+  may rate-limit the replies they send to pings, which shows as latency
+  or loss at that hop alone while traffic through it is fine. A hop 3
+  that reads a little lower than hop 2 is normal for the same reason.
+  Trust a rise only when it carries on into the later hops and the
+  internet reference
+  ([REFERENCES.md § R29](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/REFERENCES.md#r29-reading-hop-latency-and-loss)).
+- **Packet loss moves in steps.** Each poll's loss is the share of its
+  pings with no reply, so with the default 3 pings one lost reply reads
+  33%. More Pings per target gives finer steps (10 pings, 10%) and a
+  longer poll. The reachable sensors are not affected: they re-check
+  before turning off.
 - **Jitter needs two replies.** It compares consecutive pings within a poll,
   so with Pings per target set to 1 it is unknown.
+- **DNS latency is a full lookup, not a cached one.** Each poll asks for
+  a new random name (`_ihm-` and 8 hex characters, under
+  `cloudflare.com`), so no cache can answer and the server must resolve
+  it. It shows how long your DNS server takes with a name it has not
+  seen, and reads higher than a lookup answered from cache. A Pi-hole or
+  AdGuard Home logs about one such query a minute, answered NXDOMAIN
+  (no such name), as expected.
 - **Auto-detect may time a local relay.** Outside HA OS and Supervised,
   auto-detect reads `/etc/resolv.conf`, which can name a relay on the
   same machine rather than your router or ISP's server: Docker's
@@ -598,6 +647,9 @@ entities:
   systemd-resolved runs. DNS latency then includes the relay's hop.
   Check the sensor's `dns_server` and `dns_source` attributes; to time
   the real server, choose it in the options.
+- **No public IP address.** IHM never reads it. Home Assistant's
+  [DNS IP](https://www.home-assistant.io/integrations/dnsip/) integration
+  shows it.
 - **Fixed 60-second polling** (see [Polling](#polling)).
 - **IPv4 only.** IHM measures the IPv4 path. On a dual-stack connection,
   IPv6 traffic may take a different route that IHM does not see.
