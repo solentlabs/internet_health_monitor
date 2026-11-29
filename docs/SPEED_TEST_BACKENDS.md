@@ -32,11 +32,11 @@ Every backend returns the same result (Core `speed_test.SpeedTestResult`):
 | Field | Meaning |
 | ------- | --------- |
 | Download, upload | Mbit/s of test data received or sent. No overhead factor is added, so it reads a few percent below the line rate that includes TCP/IP headers |
-| Idle latency | Median round trip before any load |
-| Download latency, upload latency | Median round trip while that direction is loaded. Minus idle latency, this is bufferbloat |
+| Idle latency | Mean round trip before any load |
+| Download latency, upload latency | Mean round trip while that direction is loaded. Minus idle latency, this is bufferbloat |
 | Data used | Megabytes of test data, both directions, so you can budget a data cap |
 | Ended by, duration | Per direction: `time` if it ran its window (for M-Lab's download, until the server ended it), `data_limit` if its limit stopped it early; and the seconds it was loaded |
-| Latency increase | Per direction, loaded minus idle latency: bufferbloat. Noise can make it slightly negative |
+| Latency increase | Per direction, loaded minus idle latency: bufferbloat. 0 when loaded latency is not above idle, as Waveform shows it (REFERENCES.md § R3) |
 | Bufferbloat grade | A+ to F: the larger increase on Waveform's scale (REFERENCES.md § R3), as Waveform grades. One measured input read against a cited scale ([ADR-004](ARCHITECTURE_DECISIONS.md#adr-004-no-composite-health-sensors)) |
 | Server | Which server ran the test |
 
@@ -52,17 +52,27 @@ One engine serves the HTTP backends; NDT7 follows M-Lab's protocol.
 
 **HTTP backends** (Cloudflare, LibreSpeed):
 
-1. **Idle latency:** 10 small requests one after another, after one
-   warm-up; the median time to the first response byte. Cloudflare
-   reports its own processing time in a `server-timing` header, which is
-   subtracted (R5).
-2. **Download:** 4 parallel streams, each fetching large chunks
-   back to back, for 10 s. The first 1.5 s is excluded while TCP ramps
-   up; throughput is the bytes received after that, over the time after
-   that.
-3. **Upload:** the same, with 4 streams posting chunks.
-4. **Loaded latency:** during each direction, a small request every
-   0.4 s on its own connection (Cloudflare's spacing, R5); the median.
+1. **Probes:** a small request starts every 0.1 s without waiting for
+   earlier ones, so one that stalls holds up no other. Six requests in
+   parallel open the probe connections first and are not counted. A
+   request still out when its phase ends, or one that fails, is not
+   counted. Each reads the time to the first response byte, less
+   Cloudflare's processing time from its `server-timing` header (R5).
+   Spacing, scheduling and the six connections are Waveform's (R3).
+2. **Idle latency:** the mean of 8 s of probes, before any load.
+   Waveform's idle phase and statistic (R3).
+3. **Download:** 4 parallel streams, each fetching large chunks back to
+   back, for 10 s. The first 4 s, while TCP ramps up, is left out:
+   throughput is the bytes received after it, over the time after it.
+   4 s is Waveform's warm-up (R3), timed here from the start of load,
+   not from the first byte. A data limit reached within the 4 s
+   measures the whole run, ramp-up included, over the time it took. The first automatic test
+   (250 MB each way) does this on lines above about 500 Mbit/s; later
+   tests are sized from the last test's speed to run past the warm-up
+   ([Data Use](#data-use)).
+4. **Upload:** the same, with 4 streams posting chunks.
+5. **Loaded latency:** the mean of the probes each direction answers
+   after its warm-up (or over the whole run, as above).
 
 **M-Lab NDT7** (R9): the Locate API picks the nearest server; the
 download and upload run over a WebSocket for up to 10 s each, as the
@@ -70,8 +80,8 @@ ndt7 protocol specifies. Download throughput is bytes received over
 elapsed time, the method of M-Lab's own client. Upload throughput is the
 byte count the server reports, which excludes data still queued on the
 sending side. Idle latency is the server kernel's minimum round-trip
-time; loaded latency is the median of its smoothed round-trip time
-during each direction.
+time (the protocol has no idle phase); loaded latency is the mean of
+its smoothed round-trip time during each direction.
 
 **Every backend** identifies itself as `internet-health-monitor/<version>`
 in its User-Agent (and, for M-Lab, as `client_name`), sends nothing to a

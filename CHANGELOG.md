@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The internet reference is labeled Internet on the dashboard card and in
+  the settings form, matching its graph line and sensors.
+- Speed test latency is measured as Waveform measures it, with no extra
+  data. Cloudflare and LibreSpeed: idle latency comes from probes every
+  0.1 s for 8 s, not 10 in a row, so one slow moment no longer sets the
+  baseline; loaded probes run every 0.1 s, not 0.4 s, after a 4 s
+  warm-up, not 1.5 s. Each probe starts on schedule without waiting
+  for the last, so one that stalls no longer stops the others. Idle and loaded latency are means, the statistic
+  Waveform grades, not medians (M-Lab: loaded latency).
+
+### Fixed
+
+- Bufferbloat: a latency increase never reads below 0. When loaded
+  latency is not above idle it reads 0, as on Waveform; the grade stays
+  A+.
+- Speed test throughput (Cloudflare, LibreSpeed) read low when the data
+  limit ended a direction during the warm-up: it was divided by the
+  whole warm-up, not the time the direction ran, so by half for a
+  direction that hit its limit halfway through.
+
 ## [0.1.1] - 2026-11-24
 
 ### Added

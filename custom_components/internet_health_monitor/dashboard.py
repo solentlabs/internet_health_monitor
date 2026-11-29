@@ -204,7 +204,7 @@ def _hop_card(hop: int, rows: list[dict[str, str]]) -> dict[str, Any]:
 def _reference_card(rows: list[dict[str, str]]) -> dict[str, Any]:
     """The internet reference's readings, and the address it pings from the first reading's attribute."""
     address = {"type": "attribute", "entity": rows[0]["entity"], "attribute": "reference_ip", "name": "Address"}
-    return _entities("Internet reference", [*rows, address])
+    return _entities("Internet", [*rows, address])
 
 
 # The combined card: each point (key prefix, row name, address attribute), its latency

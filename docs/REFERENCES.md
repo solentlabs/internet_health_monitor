@@ -39,19 +39,25 @@ Only if an active test is revisited.
 - Apple `networkQuality` servers: no published permission for
   third-party use [V that it is absent]. Treat as not permitted [U].
 
-## R3. Waveform bufferbloat test (grading scale only)
+## R3. Waveform bufferbloat test (grading scale and method)
 
 <!-- cspell:ignore BXTVNU CNNF (hashes in Waveform's asset names) -->
 
 <https://www.waveform.com/tools/bufferbloat>. Never contacted by our code.
-IHM's bufferbloat grade uses this scale (ADR-004 amendment).
+IHM grades on this scale (ADR-004 § Grades on a published scale) and
+follows Waveform's idle phase, warm-up length, probe spacing, mean and
+"+0" (ADR-017).
 
 | Fact | Label |
 | ------ | ------- |
 | Thresholds on latency increase: A+ < 5 ms, A < 30, B < 60, C < 200, D < 400, F ≥ 400. In the grading code, `pe=[{until:5,grade:"A+"},{until:30,grade:"A"},{until:60,grade:"B"},{until:200,grade:"C"},{until:400,grade:"D"},{until:1/0,grade:"F"}]`; the page's own text gives the same scale ("Less than 5 ms" ... "400 ms or more"). | [V] re-read 2026-11-20 via Wayback: the page captured 2026-11-19 (<https://web.archive.org/web/20261119044114/https://www.waveform.com/tools/bufferbloat>) loads `index-BXTVNUHd.js`, which imports `entry_v2-CNNFEkiB.js` (<https://web.archive.org/web/20261116214256id_/https://www.waveform.com/tools/bufferbloat/assets/entry_v2-CNNFEkiB.js>). Page says "Last updated July 2026" |
 | "Whichever test creates the larger increase determines your final grade." | [V] same source |
 | "Anything worse than a B may affect video calls, gaming, and other real-time applications." | [V] same source |
-| Which statistic of loaded latency Waveform grades (median or another) is not stated. IHM grades its own median (SPEED_TEST_BACKENDS.md § How IHM Measures). | [V] absence, same source |
+| Waveform grades means: the constants set `BUFFERBLOAT_MEASUREMENT_METHOD:O.MEAN`, and the statistics function takes idle (`latency_unloaded`) and loaded latency from `means` unless a saved result predates schema `1.0.7` or was made with `MEDIAN` (`we()`). The page's text names no statistic. | [V] read 2026-11-29, same `entry_v2-CNNFEkiB.js` capture |
+| An increase of 0 or less shows as "+0": the result formatter is ``be=e=>{...let t=Math.round(e);return t>0?`+${t}`:`+0`}``, applied to each loaded latency minus `unloaded_latency`. | [V] read 2026-11-29, same `entry_v2-CNNFEkiB.js` capture |
+| Idle phase: `PING_INTERVAL:100` (ms) and `LATENCY_MEASUREMENT_DURATION:8` (s) in the test's constants. | [V] read 2026-11-29, same capture |
+| Probe scheduling: `measure_latencies` starts a measurement, then `await Oe.sleep(this.interval)` without awaiting it, rotating its connection index (`t%=k.NUM_LATENCY_STREAMS-1,t+=1`); a result arriving after the phase is cancelled is ignored ("ignoring this measurement cuz cancelled"). Before measuring, `warmup_all_*` opens `NUM_LATENCY_STREAMS:6` connections in parallel. | [V] read 2026-11-29, same capture |
+| Loaded phase: bytes pass a time filter that opens `IGNORE_FIRST_N_SECONDS:4` after the first byte; the first throughput reading after it starts latency probes at `PING_INTERVAL`, and the load runs `DOWNLOAD_DURATION:20` / `UPLOAD_DURATION:20` s more, over `BANDWIDTH_NUM_STREAMS:12` streams. | [V] read 2026-11-29, same capture |
 
 **License:** proprietary site. **Cite only**, as a fact, with link.
 The live site refuses scripted requests (HTTP 403), so it is read via
@@ -80,6 +86,10 @@ Site shut down [V].
   (`cfRequestDuration;dur=`, else the sum of `cfSpeed*;dur=` entries);
   median (`latencyPercentile: 0.5`). Loaded latency: one such request
   every `loadedLatencyThrottle: 400` ms during each direction [V].
+- Idle latency, `measurements` in `src/config/defaultConfig.ts`, read
+  2026-11-29 [V]: `{ type: 'latency', numPackets: 2 }, // initial ttfb
+  estimation`, then after a small download `{ type: 'latency',
+  numPackets: 20 }`, then 2-packet steps between later bandwidth steps.
 - Results: README, "measurement results are collected by Cloudflare on
   completion"; the library posts them to `__results` unless
   `logAimApiUrl` is `null` [V]. IHM never posts.
@@ -134,7 +144,7 @@ requires attribution and share-alike.
 | Project | What it does | License | Label |
 | --------- | -------------- | --------- | ------- |
 | HA core | No bufferbloat or responsiveness integration. `speedtestdotnet` and `fastdotcom` report no loaded latency. | Apache-2.0 | [V] |
-| **soulripper13/hass-speedtest-ookla** (HACS default) | Wraps Ookla's CLI. Loaded latency IQM per direction and a "Bufferbloat Grade": `max(dl_iqm, ul_iqm) - idle`, A+ ≤ 5, A ≤ 30, B ≤ 60, C ≤ 120, D ≤ 300, E ≤ 600, F > 600. Matches R3 only up to B. | MIT | [V*] <https://raw.githubusercontent.com/soulripper13/hass-speedtest-ookla/main/custom_components/ookla_speedtest/__init__.py> |
+| **soulripper13/hass-speedtest-ookla** (HACS default) | Wraps Ookla's CLI. Loaded latency IQM per direction and a "Bufferbloat Grade": `delta = max(0, max_loaded - ping_idle)` (`__init__.py:484`, re-read 2026-11-29), A+ ≤ 5, A ≤ 30, B ≤ 60, C ≤ 120, D ≤ 300, E ≤ 600, F > 600. Matches R3 only up to B. | MIT | [V*] <https://raw.githubusercontent.com/soulripper13/hass-speedtest-ookla/main/custom_components/ookla_speedtest/__init__.py> |
 | Ookla CLI (its dependency) | EULA: "personal, non-commercial use on a single personal computer". | Proprietary | [V] |
 | DigitallyRefined/ha-cloudflare-speed-test | Idle latency and jitter, no loaded latency. | MIT | [V] README, [U] code |
 | lynxthecat/cake-autorate `mqtt-publisher.sh` | OpenWrt only. MQTT discovery of shaper rates and delay deltas. No grade. | GPL-2.0 | [V] |

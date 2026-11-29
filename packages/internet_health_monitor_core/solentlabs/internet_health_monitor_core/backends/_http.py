@@ -22,7 +22,8 @@ from ..speed_test import USER_AGENT, BackendName, DataLimit, EndedBy, SpeedTestE
 
 HEADERS = {"User-Agent": USER_AGENT}
 STREAMS = 4
-IDLE_PROBES = 10
+# Probe connections opened before the idle phase, in parallel (Waveform's NUM_LATENCY_STREAMS, R3).
+PROBE_CONNECTIONS = 6
 READ_CHUNK = 64 * 1024
 # Bytes per upload request; streams post one after another until time is up.
 UPLOAD_REQUEST_BYTES = 8 * 1024 * 1024
@@ -93,10 +94,17 @@ async def probe(session: aiohttp.ClientSession, server: HttpServer) -> float:
         return max(0.0, elapsed_ms - server.server_time_ms(resp))
 
 
-async def _idle_latency(session: aiohttp.ClientSession, server: HttpServer) -> float:
-    """Median of IDLE_PROBES probes after one warm-up (which also opens the probe connection)."""
-    await probe(session, server)
-    return statistics.median([await probe(session, server) for _ in range(IDLE_PROBES)])
+async def _idle_latency(session: aiohttp.ClientSession, server: HttpServer) -> float | None:
+    """Mean of probes over the idle window, after a warm-up probe per connection (not counted)."""
+    await asyncio.gather(*(probe(session, server) for _ in range(PROBE_CONNECTIONS)))
+    samples: list[float] = []
+    prober = asyncio.create_task(_probe_loop(session, server, samples))
+    try:
+        await asyncio.sleep(timing.SPEED_TEST_IDLE_S)
+    finally:
+        prober.cancel()
+        await asyncio.gather(prober, return_exceptions=True)
+    return statistics.fmean(samples) if samples else None
 
 
 async def _download_stream(session: aiohttp.ClientSession, server: HttpServer, index: int, counter: _Counter) -> None:
@@ -141,11 +149,27 @@ async def _upload_stream(session: aiohttp.ClientSession, server: HttpServer, ind
 
 
 async def _probe_loop(session: aiohttp.ClientSession, server: HttpServer, samples: list[float]) -> None:
-    """Probe every SPEED_TEST_PROBE_INTERVAL_S until cancelled; a failed probe is skipped."""
-    while True:
+    """Start a probe every SPEED_TEST_PROBE_INTERVAL_S until cancelled, never waiting on an earlier one.
+
+    A failed probe is skipped; one still out when cancelled is dropped.
+    """
+
+    async def one() -> None:
         with contextlib.suppress(aiohttp.ClientError, TimeoutError):
             samples.append(await probe(session, server))
-        await asyncio.sleep(timing.SPEED_TEST_PROBE_INTERVAL_S)
+
+    out: set[asyncio.Task[None]] = set()
+    try:
+        while True:
+            task = asyncio.create_task(one())
+            out.add(task)
+            task.add_done_callback(out.discard)
+            await asyncio.sleep(timing.SPEED_TEST_PROBE_INTERVAL_S)
+    finally:
+        pending = list(out)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
 
 
 StreamFn = Callable[[aiohttp.ClientSession, HttpServer, int, _Counter], Coroutine[Any, Any, None]]
@@ -167,7 +191,7 @@ class _Direction:
     """One direction's reading."""
 
     mbps: float  # after warm-up
-    latency_ms: float | None  # median while loaded
+    latency_ms: float | None  # mean while loaded
     ended_by: EndedBy
     seconds: float  # how long it was loaded
 
@@ -186,9 +210,9 @@ async def _direction(
         remaining = timing.SPEED_TEST_DIRECTION_S - timing.SPEED_TEST_WARMUP_S
         await _run_until(tasks, counter, remaining)
         measured, seconds = counter.total - warm_bytes, time.perf_counter() - warm_time
-        if measured <= 0:  # limit reached during warm-up: use the whole run
-            measured, seconds = counter.total, seconds + timing.SPEED_TEST_WARMUP_S
         loaded_s = time.perf_counter() - start
+        if measured <= 0:  # limit reached during warm-up: use the whole run, over the time it took
+            measured, seconds = counter.total, loaded_s
     finally:
         for task in [*tasks, prober]:
             task.cancel()
@@ -198,7 +222,7 @@ async def _direction(
     loaded = samples[warm_samples:] or samples
     return _Direction(
         mbps=measured * 8 / 1e6 / seconds,
-        latency_ms=statistics.median(loaded) if loaded else None,
+        latency_ms=statistics.fmean(loaded) if loaded else None,
         ended_by="data_limit" if counter.full else "time",
         seconds=loaded_s,
     )
@@ -232,7 +256,7 @@ async def measure(
         server=server.name,
         download_mbps=round(download.mbps, 2),
         upload_mbps=round(upload.mbps, 2),
-        idle_latency_ms=round(idle, 1),
+        idle_latency_ms=_round(idle),
         download_latency_ms=_round(download.latency_ms),
         upload_latency_ms=_round(upload.latency_ms),
         data_used_mb=round((down.total + up.total) / 1e6, 1),
