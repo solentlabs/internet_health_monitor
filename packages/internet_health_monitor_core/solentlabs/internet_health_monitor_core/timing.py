@@ -40,10 +40,13 @@ def steady_poll_bound_s(ping_count: int = PING_COUNT_MAX) -> int:
 # Speed tests (docs/SPEED_TEST_BACKENDS.md § How IHM Measures).
 # Seconds each direction is loaded; ndt7 tests run "up to ten seconds" (R9).
 SPEED_TEST_DIRECTION_S = 10.0
-# Seconds at the start of each direction left out of throughput while TCP ramps up.
-SPEED_TEST_WARMUP_S = 1.5
-# Seconds between loaded-latency probes (Cloudflare's spacing, R5).
-SPEED_TEST_PROBE_INTERVAL_S = 0.4
+# Seconds at the start of each direction's load left out of throughput and latency while TCP ramps up:
+# Waveform's length (R3), though Waveform times it from the first byte.
+SPEED_TEST_WARMUP_S = 4.0
+# Seconds of idle latency probes before any load (Waveform's idle phase, R3).
+SPEED_TEST_IDLE_S = 8.0
+# Seconds between latency probes, idle and loaded (Waveform's spacing, R3).
+SPEED_TEST_PROBE_INTERVAL_S = 0.1
 # Seconds between checks of a running direction's data limit.
 SPEED_TEST_LIMIT_CHECK_S = 0.05
 # NDT7: a client may close a test that has run this long (R9).

@@ -87,8 +87,8 @@ During setup, and later under Configure, you can set:
 | DNS server | Auto-detect | Server to time: auto-detect uses the one this host is configured with (on HA OS and Supervised, the host's own server, which the Supervisor reports); pick a public one from the list, or Custom address. The DNS latency sensor's `dns_source` attribute says where it came from |
 | Custom DNS server | empty | With DNS server set to Custom address: any IPv4 or IPv6 address, such as a Pi-hole's. Ignored for any other choice |
 | Pings per target | 3 | Pings sent to each target per poll (1 to 10) |
-| Internet reference | Cloudflare (1.1.1.1) | An address past your ISP, pinged each poll like a hop. Pick Google, Quad9, OpenDNS or Custom address, or choose Off. See [Internet Reference](#internet-reference) |
-| Custom address | empty | With Internet reference set to Custom address: any public IPv4 address. Ignored for any other choice, so Off is always off |
+| Internet | Cloudflare (1.1.1.1) | The internet reference: an address past your ISP, pinged each poll like a hop. Pick Google, Quad9, OpenDNS or Custom address, or choose Off. See [Internet Reference](#internet-reference) |
+| Custom address | empty | With Internet set to Custom address: any public IPv4 address. Ignored for any other choice, so Off is always off |
 | Look up who runs each hop | off | Adds each public hop's network operator; sends hop addresses to Team Cymru. See [Hop Ownership](#hop-ownership) |
 | Usage totals | off | Adds six sensors counting what IHM has sent. See [Usage Totals](#usage-totals) |
 | Long-term statistics | off | Keeps hourly statistics of latency, jitter, loss and speed tests for trends over months; Home Assistant never deletes them, so they add about 10 to 15 MB a year. Off, history covers the last 10 days. See [Database Space](#database-space) |
@@ -203,8 +203,8 @@ Three per hop, for hops 1 (gateway), 2 (usually your ISP's first router) and 3 (
 | Connection type | | Ethernet, Wi-Fi, Bridge or Virtual Ethernet, from the name of the interface the default route uses (attribute `interface`). Diagnostic |
 | Install type | | How Home Assistant is installed, as HA reports it: Home Assistant OS, Supervised, Container, Core or Third-party container. Diagnostic |
 | Speed test download, upload | Mbit/s | Test data received or sent per second in the latest test. With a speed test service only |
-| Speed test idle latency | ms | Median round trip before the test loads the line |
-| Speed test download latency, upload latency | ms | Median round trip while that direction is loaded |
+| Speed test idle latency | ms | Mean round trip before the test loads the line |
+| Speed test download latency, upload latency | ms | Mean round trip while that direction is loaded |
 | Speed test data used | MB | Data the latest test used, both directions |
 | Speed test download latency increase, upload latency increase | ms | Loaded minus idle latency in that direction: bufferbloat. See [Bufferbloat](#bufferbloat) |
 | Speed test bufferbloat grade | | A+ to F on Waveform's scale, from the larger of the two increases |
@@ -411,11 +411,14 @@ as Waveform grades its own test:
 | F | 400 ms or more |
 
 Waveform: "Anything worse than a B may affect video calls, gaming, and
-other real-time applications." IHM's loaded latency is the median of
-probes after the first 1.5 seconds of load
-([docs/SPEED_TEST_BACKENDS.md § How IHM Measures](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/SPEED_TEST_BACKENDS.md#how-ihm-measures));
-noise can make an increase slightly negative, which grades A+. The two
-increase sensors show which direction set the grade.
+other real-time applications." IHM measures latency as Waveform does:
+the mean of probes, loaded ones after the first 4 seconds of load
+([docs/SPEED_TEST_BACKENDS.md § How IHM Measures](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/SPEED_TEST_BACKENDS.md#how-ihm-measures)).
+On lines above about 500 Mbit/s, the first automatic test reaches its
+data limit within those 4 seconds and is measured whole; later tests
+run past them. An increase reads 0 when loaded latency is not above
+idle, as on Waveform, and grades A+. The two increase sensors show
+which direction set the grade.
 
 Between tests, hop latency shows bloat for free: hop 2 rising while the
 gateway stays flat points to a queue past your router
@@ -452,7 +455,7 @@ the browser: it learns of the card when the page loads.
 | Option | Default | Shows |
 | -------- | --------- | ------- |
 | Network status | on | Gateway and internet reachable, DNS latency, Refresh diagnostics |
-| Each hop | on | A card per hop (Gateway, ISP, Hop 3), then one for the internet reference, each with its current latency, jitter and packet loss, and its address |
+| Each hop | on | A card per hop (Gateway, ISP, Hop 3), then one titled Internet for the internet reference, each with its current latency, jitter and packet loss, and its address |
 | Hop layout | A card per hop | Or one combined card: a row each for the gateway, ISP, hop 3 and the internet reference, with latency, jitter, packet loss and address across |
 | Latency graphs | on | Latency history for the hops and the internet reference, and DNS latency on its own graph |
 | Jitter graph | on | Jitter history for the hops and the internet reference |

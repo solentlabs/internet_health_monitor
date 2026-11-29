@@ -76,7 +76,7 @@ class DataLimit:
 
 @dataclass(frozen=True)
 class SpeedTestResult:
-    """One completed test. Latencies are medians in ms; None where the backend has no reading."""
+    """One completed test. Latencies are means in ms (NDT7 idle: the minimum); None where the backend has no reading."""
 
     backend: BackendName
     server: str
@@ -129,8 +129,8 @@ class SpeedTestResult:
 
 
 def _increase(loaded_ms: float | None, idle_ms: float | None) -> float | None:
-    """Loaded minus idle, to 0.1 ms; None if either is missing. Noise can make it slightly negative."""
-    return round(loaded_ms - idle_ms, 1) if loaded_ms is not None and idle_ms is not None else None
+    """Loaded minus idle, to 0.1 ms and at least 0, as Waveform shows it (R3); None if either is missing."""
+    return max(0.0, round(loaded_ms - idle_ms, 1)) if loaded_ms is not None and idle_ms is not None else None
 
 
 class SpeedTestBackend(Protocol):

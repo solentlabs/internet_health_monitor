@@ -43,11 +43,14 @@ def test_grade(increase: float, expected: str) -> None:
 
 # (idle, download loaded, upload loaded) -> (download increase, upload increase, grade).
 # The worse direction decides the grade; a missing reading gives no grade.
+# Loaded below idle reads 0, as Waveform shows it (REFERENCES.md § R3).
 # fmt: off
 RESULT_CASES: list[tuple[str, tuple[float | None, ...], tuple[float | None, float | None, str | None]]] = [
     ("upload worse",     (12.0, 48.5, 310.0), (36.5, 298.0, "D")),
     ("download worse",   (12.0, 75.0, 20.0),  (63.0, 8.0,   "C")),
     ("both quiet",       (12.0, 13.0, 14.9),  (1.0,  2.9,   "A+")),
+    ("idle above loaded", (25.3, 23.6, 20.7), (0.0,  0.0,   "A+")),
+    ("one below idle",   (12.0, 11.0, 20.0),  (0.0,  8.0,   "A")),
     ("no idle reading",  (None, 48.5, 310.0), (None, None,  None)),
     ("no upload reading", (12.0, 48.5, None), (36.5, None,  None)),
 ]

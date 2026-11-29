@@ -7,33 +7,33 @@ Use cases: [USE_CASES.md](USE_CASES.md) (`UC-<n>`).
 
 | ADR | Topic | Status |
 | ----- | ------- | -------- |
-| [001](#adr-001-bufferbloat-is-measured-passively-in-ihm) | Bufferbloat is measured passively in IHM | Accepted 2026-11-18; rationale refreshed 2026-11-20 |
-| [002](#adr-002-ihm-stays-a-standalone-integration) | IHM stays a standalone integration | Accepted 2026-11-18 |
-| [003](#adr-003-speed-testing-with-user-selected-backends) | Speed testing with user-selected backends | Accepted 2026-11-20 |
-| [004](#adr-004-no-composite-health-sensors) | No composite health sensors | Accepted 2026-11-18; amended 2026-11-20 |
-| [005](#adr-005-core-runs-anywhere) | Core runs anywhere | Accepted 2026-11-18 |
-| [006](#adr-006-outside-services-only-by-user-choice) | Outside services only by user choice | Accepted 2026-11-19 |
-| [007](#adr-007-fixed-60-second-polling) | Fixed 60-second polling | Accepted 2026-11-19 |
-| [008](#adr-008-minimum-home-assistant-202610) | Minimum Home Assistant 2026.10 | Accepted 2026-11-19 |
-| [009](#adr-009-jitter-is-consecutive-delay-variation) | Jitter is consecutive delay variation | Accepted 2026-11-19 |
-| [010](#adr-010-names-are-changed-by-renaming-the-device) | Names are changed by renaming the device | Accepted 2026-11-19 |
-| [011](#adr-011-roadmap-features-not-built) | Roadmap features not built | Accepted 2026-11-19; row added 2026-11-20 |
-| [012](#adr-012-reachability-confirms-before-off-and-re-checks-fast-while-off) | Reachability confirms before off and re-checks fast while off | Accepted 2026-11-19 |
-| [013](#adr-013-long-term-statistics-only-where-they-serve-a-use) | Long-term statistics only where they serve a use | Accepted 2026-11-20 |
-| [014](#adr-014-ipv4-path-ready-for-ipv6) | IPv4 path, ready for IPv6 | Accepted 2026-11-20 |
+| [001](#adr-001-bufferbloat-is-measured-passively-in-ihm) | Bufferbloat is measured passively in IHM | Accepted |
+| [002](#adr-002-ihm-stays-a-standalone-integration) | IHM stays a standalone integration | Accepted |
+| [003](#adr-003-speed-testing-with-user-selected-backends) | Speed testing with user-selected backends | Accepted |
+| [004](#adr-004-no-composite-health-sensors) | No composite health sensors | Accepted |
+| [005](#adr-005-core-runs-anywhere) | Core runs anywhere | Accepted |
+| [006](#adr-006-outside-services-only-by-user-choice) | Outside services only by user choice | Accepted |
+| [007](#adr-007-fixed-60-second-polling) | Fixed 60-second polling | Accepted |
+| [008](#adr-008-minimum-home-assistant-202610) | Minimum Home Assistant 2026.10 | Accepted |
+| [009](#adr-009-jitter-is-consecutive-delay-variation) | Jitter is consecutive delay variation | Accepted |
+| [010](#adr-010-names-are-changed-by-renaming-the-device) | Names are changed by renaming the device | Accepted |
+| [011](#adr-011-roadmap-features-not-built) | Roadmap features not built | Accepted |
+| [012](#adr-012-reachability-confirms-before-off-and-re-checks-fast-while-off) | Reachability confirms before off and re-checks fast while off | Accepted |
+| [013](#adr-013-long-term-statistics-only-where-they-serve-a-use) | Long-term statistics only where they serve a use | Accepted |
+| [014](#adr-014-ipv4-path-ready-for-ipv6) | IPv4 path, ready for IPv6 | Accepted |
+| [015](#adr-015-internet-reference-ping-on-by-default-to-cloudflare) | Internet reference ping, on by default, to Cloudflare | Accepted |
+| [016](#adr-016-gateway-hops-and-dns-always-run) | Gateway, hops and DNS always run | Accepted |
+| [017](#adr-017-speed-test-latency-measured-as-waveform-measures-it) | Speed test latency measured as Waveform measures it | Accepted |
 
 ---
 
 ## ADR-001: Bufferbloat is measured passively in IHM
 
-**Status:** Accepted 2026-11-18. Rationale refreshed and accepted
-2026-11-20, once ADR-003's active tests graded bufferbloat; the decision
-and constraints are unchanged.
+**Status:** Accepted
 
-**Context:** A separate Solent Labs project, BufferBloat, was designed
-(never built or committed) as an active latency-under-load test
-following the IETF responsiveness draft (R1). It is folded into IHM and
-its repo retired. This ADR is the surviving record.
+**Context:** No other Solent Labs project measures bufferbloat. The
+alternative weighed here is an active latency-under-load test per the
+IETF responsiveness draft (R1).
 
 **Why passive, alongside active tests** (IHM's opt-in speed tests,
 ADR-003, measure the latency increase under load and grade it on
@@ -77,24 +77,24 @@ REFERENCES.md):
    someone opens the camera live view; watch whether it climbs while the
    gateway stays flat.
 
-**Field check, 2026-11-23** (item 3, on the motivating household's HA OS
-host, 0.1.0b3; minute readings from HA's history) [V, field observation]:
-ten minutes of camera live view against the ten before it. Hop 2 median
-8.40 ms before, 8.34 ms during; gateway 0.70 and 0.81 ms. No sustained
-rise. Single readings peaked further out (hop 3 34.5 ms, the internet
-reference 40.9 ms) and one poll lost a ping to hop 2. A speed test's
-upload, which fills the uplink as no camera stream can, raised latency
-11 ms (grade A, the same day), which bounds what the camera could queue.
-So on this line the camera causes no upload bloat for the passive signal
-to see, and item 2 stays open: no faster probe for 0.1.0, decided again
-with evidence from a line that does bloat and a new decision (ADR-007, ADR-012). Item 1
-is eased by the internet reference (ADR-015), a stable host past the ISP.
+**Field check** (item 3, on the motivating household's HA OS host;
+minute readings from HA's history) [V, field observation]: ten minutes
+of camera live view against the ten idle minutes preceding it. Hop 2
+median 8.40 ms idle, 8.34 ms during; gateway 0.70 and 0.81 ms. No
+sustained rise. Single readings peaked further out (hop 3 34.5 ms, the
+internet reference 40.9 ms) and one poll lost a ping to hop 2. A speed
+test's upload, which fills the uplink as no camera stream can, raised
+latency 11 ms (grade A), which bounds what the camera could queue. So
+on this line the camera causes no upload bloat for the passive signal
+to see. Item 2 stays open: a faster probe needs evidence from a line
+that does bloat and a new decision (ADR-007, ADR-012). Item 1 is eased
+by the internet reference (ADR-015), a stable host past the ISP.
 
 ---
 
 ## ADR-002: IHM stays a standalone integration
 
-**Status:** Accepted 2026-11-18
+**Status:** Accepted
 
 **Question:** Merge IHM into Cable Modem Monitor (CMM)?
 
@@ -131,7 +131,7 @@ is eased by the internet reference (ADR-015), a stable host past the ISP.
 
 ## ADR-003: Speed testing with user-selected backends
 
-**Status:** Accepted 2026-11-20
+**Status:** Accepted
 
 **Question:** Offer active speed tests, given hass-speedtest-ookla (R8)
 already ships throughput, loaded latency and a bloat grade?
@@ -148,7 +148,7 @@ already ships throughput, loaded latency and a bloat grade?
   sensors.
 - **Bufferbloat included:** the latency increase under load per
   direction, and a grade of the larger on Waveform's scale (R3; ADR-004
-  amendment), complementing ADR-001's passive signal.
+  § Grades on a published scale), complementing ADR-001's passive signal.
 - **No server to run,** by the user or Solent Labs.
 - **When tests run:** automatic tests, on by default once a service is
   chosen, at a random time from 1 to 5 am local; plus the Run speed test
@@ -212,12 +212,12 @@ already ships throughput, loaded latency and a bloat grade?
 
 ## ADR-004: No composite health sensors
 
-**Status:** Accepted 2026-11-18
+**Status:** Accepted
 
-**Question:** Keep the planned 0-100 `connection_quality` sensor and the
-`connection_healthy` composite binary sensor (then planned in the ROADMAP)?
+**Question:** Offer a 0-100 `connection_quality` sensor or a
+`connection_healthy` composite binary sensor?
 
-**Decision:** Drop both. Neither was implemented.
+**Decision:** No. IHM has neither.
 
 **Rationale:**
 
@@ -231,10 +231,10 @@ already ships throughput, loaded latency and a bloat grade?
   template.
 
 **Constraint:** Every IHM entity reports one observed measurement or
-state, or a grade under the amendment below. `gateway_reachable` and
+state, or a grade under § Grades on a published scale below. `gateway_reachable` and
 `internet_reachable` stay: each reports one directly observed state.
 
-**Amendment: grades on a published scale** (accepted 2026-11-20). A grade that reads one measured quantity
+**Grades on a published scale.** A grade that reads one measured quantity
 against a published, cited scale is a reading, not a composite: it
 hides no signal and invents no cutoff. Allowed when:
 
@@ -244,7 +244,7 @@ hides no signal and invents no cutoff. Allowed when:
   never IHM's own;
 - the grade follows the source's own rule for choosing the input.
 
-First use: the speed test bufferbloat grade, Waveform's scale applied
+IHM's one grade: the speed test bufferbloat grade, Waveform's scale applied
 to the larger latency increase under load, as Waveform grades (R3); the
 download and upload increases are sensors of their own.
 hass-speedtest-ookla's grade uses a scale of its own above B (R8); IHM
@@ -254,7 +254,7 @@ keeps to the source's.
 
 ## ADR-005: Core runs anywhere
 
-**Status:** Accepted 2026-11-18
+**Status:** Accepted
 
 **Decision:** The measurement core is a standalone Python package under
 the Solent Labs namespace, following Cable Modem Monitor's packaging
@@ -277,7 +277,7 @@ them.
   core through a native helper, or measure HTTP timing only. Neither is
   planned.
 
-**Platforms (decided 2026-11-19):** Linux and Windows. Only the probes
+**Platforms:** Linux and Windows. Only the probes
 differ by OS (gateway, system DNS, ping, trace, host environment); they
 sit behind one `Platform` interface in `core/platforms/`, and
 `get_platform()` picks the module. Linux runs `ip`, `ping` and
@@ -295,14 +295,15 @@ Adding it is one module implementing `Platform`, one branch in
 
 ## ADR-006: Outside services only by user choice
 
-**Status:** Accepted 2026-11-19
+**Status:** Accepted
 
-**Context:** Hop enrichment sent each public hop IP to ip-api.com over
-plain HTTP and the gateway's MAC address to api.macvendors.com, always
-on and undisclosed. Neither is a measurement, and both told a third
-party about the user's network. Both were removed.
+**Context:** Enrichment services, such as ip-api.com for hop addresses
+(over plain HTTP) or api.macvendors.com for the gateway's MAC address,
+tell a third party about the user's network and measure nothing. Always
+on and undisclosed, they do so without the user knowing. IHM uses
+neither.
 
-**Decision (rule, 2026-11-19):** IHM may use an outside service only if
+**Decision (rule):** IHM may use an outside service only if
 all of these hold:
 
 1. **Off by default.** The user turns it on; nothing is sent until then.
@@ -325,7 +326,7 @@ through the host's own resolver are not outside services under this
 rule. Current uses: speed test backends (ADR-003) and hop ownership
 (below).
 
-**Hop ownership** (decided 2026-11-19) is an opt-in option, off by
+**Hop ownership** is an opt-in option, off by
   default: each public hop's network operator (ASN and name) from Team
   Cymru's IP-to-ASN service over DNS (R15). The option's description
   says what is sent before the user enables it: public hop addresses
@@ -346,12 +347,12 @@ recorded here or in its own ADR.
 
 ## ADR-007: Fixed 60-second polling
 
-**Status:** Accepted 2026-11-19
+**Status:** Accepted
 
 **Context:** IHM targets HA's Platinum quality scale. Its Bronze rule
 `appropriate-polling`, and HA core's own guidance, say the developer sets
 the interval and users do not get a field for it, in setup or options
-(R16). IHM had a Scan Interval field; it was removed.
+(R16). IHM has no Scan Interval field.
 
 **Decision:** IHM polls every 60 seconds.
 
@@ -381,7 +382,7 @@ the interval and users do not get a field for it, in setup or options
 
 ## ADR-008: Minimum Home Assistant 2026.10
 
-**Status:** Accepted 2026-11-19
+**Status:** Accepted
 
 **Context:** IHM targets HA's Platinum quality scale, whose `strict-typing`
 rule means the integration type-checks against the HA it runs on, with HA
@@ -416,7 +417,7 @@ directly, as HA core does (R17).
 
 ## ADR-009: Jitter is consecutive delay variation
 
-**Status:** Accepted 2026-11-19
+**Status:** Accepted
 
 **Context:** IHM reported jitter as the standard deviation of each poll's
 mean latency over the last 30 polls. That is not a standard definition: it
@@ -444,10 +445,10 @@ one-way delay, since ping measures round trips.
 
 ## ADR-010: Names are changed by renaming the device
 
-**Status:** Accepted 2026-11-19
+**Status:** Accepted
 
-**Context:** A customizable entity name prefix was on the Local list, a
-lesson from Cable Modem Monitor. HA core's integration guidance says "Do
+**Context:** Cable Modem Monitor's experience suggests a customizable
+entity name prefix. HA core's integration guidance says "Do
 NOT allow users to set config entry names in config flows. Names are
 automatically generated or can be customized later in UI" (R16). IHM
 targets Platinum.
@@ -469,11 +470,10 @@ rename the entity ids to match (.github/README.md § Renaming).
 
 ## ADR-011: Roadmap features not built
 
-**Status:** Accepted 2026-11-19. The card reordering row was added and
-accepted 2026-11-20.
+**Status:** Accepted
 
-**Context:** The ROADMAP listed five "Future Considerations (Post-v1.0)".
-The project does not defer work: each is built or cut with a reason.
+**Context:** The project does not defer work: each idea is built or cut
+with a reason. These are cut.
 
 **Decision:** None is built.
 
@@ -484,7 +484,7 @@ The project does not defer work: each is built or cut with a reason.
 | Interface selection on multi-interface hosts | IHM follows the default route, the path the host's own internet traffic takes. Measuring another interface would report a path HA does not use |
 | SNMP router counters | Reading the router is a different job from measuring the path, and needs a credential; IHM stores none. HA's SNMP integration exposes router counters as entities to combine with IHM's (as ADR-002 does with Cable Modem Monitor) |
 | Solent Aggregator hook | ADR-002: combining happens in HA over entities, and any telemetry is a separate opt-in consumer. IHM owes an aggregator only its stable entity ids and units (ADR-001, ADR-002) |
-| Reordering the dashboard card's sections in its form | HA's select selector has no reorder option (only the entity selector reorders, home-assistant.io/docs/blueprint/selectors, read 2026-11-20 [V]). A custom editor would be the card's first code CI cannot test, against the card's design as a thin layer over HA's own cards (DASHBOARD_CARD.md). `generate_dashboard_card` gives the card as YAML to reorder freely (.github/README.md § Your Own Order or Layout) |
+| Reordering the dashboard card's sections in its form | HA's select selector has no reorder option (only the entity selector reorders, home-assistant.io/docs/blueprint/selectors [V]). A custom editor would be the card's first code CI cannot test, against the card's design as a thin layer over HA's own cards (DASHBOARD_CARD.md). `generate_dashboard_card` gives the card as YAML to reorder freely (.github/README.md § Your Own Order or Layout) |
 
 **Constraint:** Building any of these needs a use case in USE_CASES.md
 and a new decision here.
@@ -493,7 +493,7 @@ and a new decision here.
 
 ## ADR-012: Reachability confirms before off and re-checks fast while off
 
-**Status:** Accepted 2026-11-19
+**Status:** Accepted
 
 **Context:** Gateway reachable and Internet reachable changed only on the
 60-second poll (ADR-007). Internet reachable rested on one DNS query, so
@@ -529,7 +529,7 @@ decision.
 
 ## ADR-013: Long-term statistics only where they serve a use
 
-**Status:** Accepted 2026-11-20
+**Status:** Accepted
 
 **Context:** Home Assistant keeps two kinds of history (R23). State
 history records every change of every sensor and is purged after 10
@@ -567,14 +567,12 @@ decision here.
 
 ## ADR-014: IPv4 path, ready for IPv6
 
-**Status:** Accepted 2026-11-20
+**Status:** Accepted
 
 **Context:** IHM measures the IPv4 path (ADR-011). Hosts with IPv6 can
 still hand it an IPv6 address: `/etc/resolv.conf` may name an IPv6
-resolver, and IHM used to trace toward the DNS server whenever its
-address did not start with an IPv4 private prefix, so such a host traced
-IPv6 hops behind an IPv4 gateway. No user has asked for IPv6
-monitoring.
+resolver, and a trace aimed at such an address follows IPv6 hops
+behind an IPv4 gateway. No user has asked for IPv6 monitoring.
 
 **Decision:** IHM stays on the IPv4 path; IPv6 is built when a use case
 asks for it (ADR-011's constraint). Until then:
@@ -607,7 +605,7 @@ IPv4-only parsing.
 
 ## ADR-015: Internet reference ping, on by default, to Cloudflare
 
-**Status:** Accepted 2026-11-23
+**Status:** Accepted
 
 **Context:** Hops 1 and 2 place a slowdown at home or on the line
 (UC-3, UC-8). Nothing places one past the ISP (UC-9). Hop 3 is the
@@ -645,21 +643,65 @@ ADR updated first.
 
 ## ADR-016: Gateway, hops and DNS always run
 
-**Status:** Accepted 2026-11-23
+**Status:** Accepted
 
-**Context:** "Monitor gateway and hops" and "Monitor DNS" switches came
-with the code IHM started from. No use case, ADR or doc gave a reason to
-turn either off: the probes are small (UC-5), and a network that blocks
-them shows that as unknown or loss, which is itself the reading. The
-internet reference (ADR-015) made the question concrete: its own Off
-switch sat beside two others, so turning "monitoring" off still pinged
-Cloudflare.
+**Context:** No use case needs the gateway, hop or DNS probes off: they
+are small (UC-5), and a network that blocks them shows as unknown or
+loss, itself a reading. Switches for them beside the internet
+reference's Off (ADR-015) would suggest that turning "monitoring" off
+stops contact with Cloudflare, which it would not.
 
-**Decision:** Remove both switches. The gateway, hops 1 to 3 and DNS are
+**Decision:** No switch for them. The gateway, hops 1 to 3 and DNS are
 measured on every install. The internet reference's Off is the only
 probe switch, for the one reason with weight: not contacting an outside
 provider. Hop ownership and speed tests keep their own opt-in options
-(ADR-006). Old option values left in an entry are ignored; IHM is
-unreleased, so no migration.
+(ADR-006). Option keys IHM does not define are ignored.
 
 **Constraint:** A new switch for a probe needs a use case first.
+
+---
+
+## ADR-017: Speed test latency measured as Waveform measures it
+
+**Status:** Accepted
+
+**Context:** The grade reads Waveform's scale (R3; ADR-004 § Grades on
+a published scale), which Waveform applies to its own measurement: an
+8 s idle phase, probes every 100 ms, a fixed 4 s warm-up and the mean
+(R3). Cloudflare's client takes 22 idle probes, probes every 400 ms
+under load and uses the median (R5). Graded on Waveform's scale, such
+readings can put idle above loaded: a negative increase, which users
+read as nonsense.
+
+**Decision:** Measure the grade's inputs as Waveform does
+(SPEED_TEST_BACKENDS.md § How IHM Measures):
+
+- Load: 10 s per direction over 4 streams, the length of an ndt7 test
+  (R9). Waveform loads 20 s over 12 streams (R3); matching it costs
+  data per test, which competes with test frequency within the data
+  budget (SPEED_TEST_BACKENDS.md § Data Use).
+- Probes: one starts every 0.1 s without waiting for earlier ones, over
+  six connections opened first; one still out at a phase's end is not
+  counted.
+- Idle: 8 s of probes.
+- Loaded: probes after a 4 s warm-up, which throughput also
+  leaves out, timed from the start of load (Waveform: from the first
+  byte). A data limit reached inside it measures the whole run.
+- Means, idle and loaded. NDT7 idle stays the server's minimum round
+  trip: the protocol has no idle phase.
+- An increase below 0 reads 0, as Waveform shows "+0" and
+  hass-speedtest-ookla clamps (R8).
+
+**Trade-offs:** No extra test data. Throughput and loaded latency come
+from the last 6 s of each direction, about 60 loaded samples. The mean
+counts spikes, the bloat signal, but a stray slow probe moves it more
+than a median. About 3 to 4 times as many probe requests as
+Cloudflare's client, each tiny. About 8 s more per test. Results differ
+from speed.cloudflare.com's for the same line. On lines above about
+500 Mbit/s, the first automatic test (250 MB each way) reaches its
+limit inside the warm-up and is measured whole; later tests are sized
+to run past it.
+
+**Constraint:** Speed test latency stays measured as REFERENCES.md § R3
+records Waveform's method, unless this ADR is rewritten first.
+Re-reading Waveform and updating R3 is a deliberate change.

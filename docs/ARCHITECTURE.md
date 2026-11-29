@@ -41,7 +41,7 @@ Core      (packages/internet_health_monitor_core/, module
     speed_test.py: one speed test interface and result (ADR-003); imports no backend
     speed_test_runner.py: the backend registry and run_speed_test, the one entry point
     data_plan.py: a test's data limit and automatic tests' spacing
-    bufferbloat.py: Waveform's grade (R3; ADR-004 amendment)
+    bufferbloat.py: Waveform's grade (R3; ADR-004)
     mlab_runs.py: M-Lab's per-client limits for the command line
         backends/: _http.py (shared engine), cloudflare.py, librespeed.py, ndt7.py
     timing.py: every interval, timeout and limit (ADR-007)

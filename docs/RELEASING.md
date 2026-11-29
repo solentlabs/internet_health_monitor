@@ -93,8 +93,7 @@ stages it again; Claude never stages.
    `manifest.json` pins the Core just published.
 
 There is no Test PyPI run: betas on the real PyPI are the rehearsal, each
-one the whole path a final release takes (decided 2026-11-23, after five
-betas).
+one the whole path a final release takes.
 
 ## Beta Releases
 

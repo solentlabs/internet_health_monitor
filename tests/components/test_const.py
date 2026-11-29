@@ -21,6 +21,7 @@ _ALLOW_IDENTICAL = frozenset(
         "OpenDNS (208.67.222.222)",
         "Quad9 (9.9.9.9)",
         "Internet Health Monitor",
+        "Internet",
         "Home Assistant OS",
         "Core",
         "Supervised",

@@ -45,6 +45,10 @@ Hard constraints. When in doubt, the principle wins over convenience.
 - **Decisions land in docs, not conversation.** A decision that
   constrains future work goes in `docs/ARCHITECTURE_DECISIONS.md` before
   the session ends. Only the developer marks an ADR Accepted.
+- **ADRs carry no dates or history.** Status is Open or Accepted. Each
+  reads as the system is today, with no "was", "used to", "amended",
+  "before" or "no longer"; a changed decision is rewritten. Git shows
+  when; the journal shows why.
 - **Single source of truth.** State each fact once and link to it
   (`FILE.md § Section`). Docs state the current contract only; git
   carries history.

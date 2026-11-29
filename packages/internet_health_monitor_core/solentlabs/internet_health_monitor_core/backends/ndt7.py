@@ -64,8 +64,8 @@ class _Readings:
             self.app_bytes, self.app_elapsed_us = int(app["NumBytes"]), float(app["ElapsedTime"])
 
     def loaded_ms(self) -> float | None:
-        """Median smoothed round trip while loaded."""
-        return _ms(statistics.median(self.rtt_us)) if self.rtt_us else None
+        """Mean smoothed round trip while loaded."""
+        return _ms(statistics.fmean(self.rtt_us)) if self.rtt_us else None
 
 
 @dataclass(frozen=True)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any
 
 import aiohttp
@@ -53,6 +53,32 @@ REDIRECT_CASES: list[tuple[str, str]] = [
     ("cloudflare", "/__up"),                 # upload stream
     ("librespeed", "/backend/garbage.php"),  # download stream
     ("librespeed", "/backend/empty.php"),    # probe and upload
+]
+# fmt: on
+
+# Idle probe readings in order of starting (ms; None fails; STALL never answers) -> idle latency: the
+# mean of every answer in the window after the warm-up (one reading per probe connection, never
+# counted). Waveform's idle phase, scheduling and statistic (REFERENCES.md § R3).
+# ┌────────────────────────┬────────────────────────────────┬──────┐
+# │ description            │ readings after the warm-up     │ idle │
+# ├────────────────────────┼────────────────────────────────┼──────┤
+# │ warm-up left out       │ 10, 12, 11                     │ 11   │
+# │ mean, not median       │ 10, 10, 40                     │ 20   │
+# │ reads past ten probes  │ 10 x12, 49                     │ 13   │
+# │ failed probe skipped   │ 10, fail, 12                   │ 11   │
+# │ stall holds up nothing │ stall, 10, 20                  │ 15   │
+# │ no answer after it     │ (none)                         │ None │
+# └────────────────────────┴────────────────────────────────┴──────┘
+STALL = "stall"
+WARM_UP: list[float | str | None] = [500.0] * 6  # _http.PROBE_CONNECTIONS
+# fmt: off
+IDLE_CASES: list[tuple[str, Sequence[float | str | None], float | None]] = [
+    ("warm-up left out",       [*WARM_UP, 10.0, 12.0, 11.0],           11.0),
+    ("mean, not median",       [*WARM_UP, 10.0, 10.0, 40.0],           20.0),
+    ("reads past ten probes",  [*WARM_UP, *[10.0] * 12, 49.0],         13.0),
+    ("failed probe skipped",   [*WARM_UP, 10.0, None, 12.0],           11.0),
+    ("stall holds up nothing", [*WARM_UP, STALL, 10.0, 20.0],          15.0),
+    ("no answer after it",     WARM_UP,                                None),
 ]
 # fmt: on
 
@@ -147,7 +173,7 @@ class Fake:
         ws = web.WebSocketResponse(protocols=(PROTOCOL,))
         await ws.prepare(request)
         assert ws.ws_protocol == PROTOCOL
-        for rtt in (20000, 30000, 40000):
+        for rtt in (20000, 30000, 70000):  # mean 40 ms, median 30
             for _ in range(10):
                 await ws.send_bytes(BLOCK)
             await ws.send_str(json.dumps({"TCPInfo": {"RTT": rtt, "MinRTT": 10000}}))
@@ -193,6 +219,7 @@ def limit_ends_each_direction(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(timing, "SPEED_TEST_DIRECTION_S", 30.0)
     monkeypatch.setattr(timing, "SPEED_TEST_WARMUP_S", 0.1)
     monkeypatch.setattr(timing, "SPEED_TEST_PROBE_INTERVAL_S", 0.02)
+    monkeypatch.setattr(timing, "SPEED_TEST_IDLE_S", 0.05)
     answered = [0]
     original_probe = _http.probe
 
@@ -306,9 +333,9 @@ async def test_time_ends_a_slow_line(
 
 
 async def test_ndt7_latency_and_upload_come_from_the_server(fake: Fake, session: aiohttp.ClientSession) -> None:
-    """Idle is MinRTT, download latency the median RTT, upload throughput the server's byte count."""
+    """Idle is MinRTT, download latency the mean RTT, upload throughput the server's byte count."""
     result = await Ndt7Backend(f"{fake.base}/locate", require_tls=False).run(session, LIMIT, Transfer())
-    assert (result.idle_latency_ms, result.download_latency_ms, result.upload_latency_ms) == (10.0, 30.0, 50.0)
+    assert (result.idle_latency_ms, result.download_latency_ms, result.upload_latency_ms) == (10.0, 40.0, 50.0)
 
 
 async def test_cloudflare_subtracts_server_time(fake: Fake, session: aiohttp.ClientSession) -> None:
@@ -339,6 +366,57 @@ SERVER_TIMING_CASES: list[tuple[str, float]] = [
     ("",                               0.0),
 ]
 # fmt: on
+
+
+@pytest.mark.parametrize("description,readings,expected", IDLE_CASES, ids=[c[0] for c in IDLE_CASES])
+async def test_idle_latency_spans_the_window(
+    monkeypatch: pytest.MonkeyPatch, description: str, readings: Sequence[float | str | None], expected: float | None
+) -> None:
+    """Idle latency keeps probing for the whole idle window; a stalled probe holds up no other."""
+    assert len(WARM_UP) == _http.PROBE_CONNECTIONS
+    monkeypatch.setattr(timing, "SPEED_TEST_IDLE_S", 0.3)
+    monkeypatch.setattr(timing, "SPEED_TEST_PROBE_INTERVAL_S", 0.001)
+    pending = iter(readings)
+
+    async def scripted(_session: aiohttp.ClientSession, _server: _http.HttpServer) -> float:
+        reading = next(pending, "done")
+        if reading in ("done", STALL):
+            await asyncio.Event().wait()  # still out when the window ends
+        if reading is None:
+            raise aiohttp.ClientError("probe failed")
+        assert isinstance(reading, float)
+        return reading
+
+    monkeypatch.setattr(_http, "probe", scripted)
+    assert await _http._idle_latency(None, None) == expected  # type: ignore[arg-type]
+    assert next(pending, "done") == "done"  # every reading in the window was taken
+
+
+async def test_limit_inside_warmup_measures_the_whole_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A limit reached during the warm-up: throughput over the time actually loaded, latency the mean of every probe."""
+    monkeypatch.setattr(timing, "SPEED_TEST_WARMUP_S", 1.0)
+    monkeypatch.setattr(timing, "SPEED_TEST_PROBE_INTERVAL_S", 0.001)
+    pending = [10.0, 10.0, 40.0]  # mean 20, median 10
+    probed = asyncio.Event()
+
+    async def scripted(_session: aiohttp.ClientSession, _server: _http.HttpServer) -> float:
+        if not pending:
+            probed.set()
+            await asyncio.Event().wait()
+        return pending.pop(0)
+
+    async def burst(_session: aiohttp.ClientSession, _server: _http.HttpServer, _index: int, counter: Any) -> None:
+        await probed.wait()  # every probe answered, then the limit is reached well inside the 1 s warm-up
+        await asyncio.sleep(0.05)
+        while not counter.full:
+            counter.add(_http.READ_CHUNK)
+
+    monkeypatch.setattr(_http, "probe", scripted)
+    counter = _http._Counter(1_000_000, Transfer(), "downloaded")
+    direction = await _http._direction(None, None, burst, counter)  # type: ignore[arg-type]
+    assert (direction.ended_by, direction.latency_ms) == ("data_limit", 20.0)
+    assert direction.seconds < 0.5
+    assert direction.mbps == pytest.approx(counter.total * 8 / 1e6 / direction.seconds, rel=0.1)
 
 
 @pytest.mark.parametrize("header,expected", SERVER_TIMING_CASES)

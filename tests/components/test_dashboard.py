@@ -55,7 +55,7 @@ def _reference_card() -> dict[str, Any]:
     address = {"type": "attribute", "entity": latency, "attribute": "reference_ip", "name": "Address"}
     return {
         "type": "entities",
-        "title": "Internet reference",
+        "title": "Internet",
         "entities": [
             *({"entity": f"sensor.internet_health_internet_{m}", "name": label} for m, label in rows),
             address,
@@ -103,7 +103,7 @@ DEFAULT_CARD: dict[str, Any] = {
     ],
 }
 
-HOPS = ["Hop 1 · Gateway", "Hop 2 · ISP", "Hop 3", "Internet reference"]
+HOPS = ["Hop 1 · Gateway", "Hop 2 · ISP", "Hop 3", "Internet"]
 STATUS = "Network Status"
 GRAPHS = ["Hop latency", "DNS latency", "Jitter", "Packet loss"]
 NO_JITTER = ["Hop latency", "DNS latency", "Packet loss"]

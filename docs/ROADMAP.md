@@ -120,7 +120,7 @@ Monitor is the reference for how each is done.
 - [x] Speed test sensors: download, upload (each saying what ended it),
       idle and loaded latency, data used
 - [x] Bufferbloat: latency increase per direction and Waveform's grade
-      (R3, ADR-004 amendment)
+      (R3, ADR-004 § Grades on a published scale)
 
 ### Phase 4: Environment Detection
 
@@ -232,4 +232,4 @@ ARCHITECTURE_DECISIONS.md § ADR-011.
 
 *Created: 2025-11-28*
 *Updated: 2026-11-28*
-*Status: 0.1.1 released and in HACS's default list, not yet promoted; soaking (Path to Release complete)*
+*Status: 0.2.0 released and in HACS's default list, not yet promoted; soaking (Path to Release complete)*
