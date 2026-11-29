@@ -69,8 +69,6 @@ release and stops at the first failure.
    `internet_health_monitor.zip`, PyPI shows Core at the version, and
    HACS offers the update. HACS reads releases on its own; nothing is
    submitted.
-5. Tell a leadline session the version is released (§ Metrics) and add
-   a journal entry.
 
 A failed check, a review comment or a failed workflow step stops the
 release: Claude reports it to the developer and waits. Nothing is
@@ -114,9 +112,7 @@ is, written for someone upgrading from the last final version (or, for
 
 Once the final version ships, delete its betas: each GitHub pre-release
 with its tag (`gh release delete vX.Y.ZbN --cleanup-tag`), and each Core
-beta on PyPI (the developer, from the project's release settings). First
-confirm with a leadline session that its nightly rows hold their download
-counts; its rows are append-only, so they keep that history.
+beta on PyPI (the developer, from the project's release settings).
 
 ## Before the First Release
 
@@ -160,27 +156,3 @@ once on GitHub:
       neither the comment nor the run log.
 - [x] **Your own pushes:** GitHub's "Block command line pushes that expose
       my email" is on.
-
-## Metrics
-
-Collected nightly by leadline-metrics, on the pattern of Cable Modem
-Monitor's. Each entry goes into leadline's config only once its target
-exists, since a missing repo, package or integration fails the nightly
-run; a leadline session adds them.
-
-- [x] **Push day:** the nightly job's GitHub token covers this repository,
-      with push access (traffic needs it).
-- [x] **Within 14 days of the push:** a leadline session adds the GitHub
-      entries (traffic, issues, response times, releases, contributor
-      locations; discussions if Discussions is on) and the trends page
-      `internet_health_monitor_trends.html`. GitHub keeps traffic for 14
-      days.
-- [x] **Push day:** tell a leadline session the repository is pushed, and
-      whether Discussions is on. That starts leadline's 14-day window, and
-      leadline passes it to the operations session, which adds IHM to the
-      morning briefing.
-- [x] **Release day:** tell a leadline session the version is released.
-- [x] **After the first PyPI publish:** Core in leadline's `pypi` list.
-- [x] **After the HACS listing:** leadline's `ha_integration` entry. It
-      reads 0 until HA's analytics list IHM.
-- [ ] **After a forum thread:** leadline's `discourse_topics` entry.
