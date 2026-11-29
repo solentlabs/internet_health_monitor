@@ -170,8 +170,12 @@ attach, and HA's system log holds only warnings and errors.
 
 - **Logs:** `log_buffer.py` keeps the newest 200 records from the
   integration's and Core's loggers in memory from HA start, at whatever
-  level HA's logger settings allow (INFO by default; everything with
-  debug logging on). IHM never changes a logger's level.
+  level HA's logger settings allow. At HA start IHM sets each of its two
+  loggers to INFO unless it already has a level, so the download carries
+  history even when HA's default level is WARNING; a level the user sets
+  in `logger:` or turns on with debug logging wins. INFO lines go to
+  HA's log too: a few at setup, then one per gateway or route change or
+  skipped automatic test.
 - **Redacted** (HA asks that location and personal data stay out,
   [REFERENCES.md § R24](REFERENCES.md#r24-addresses-that-place-no-one)):
   hop hostnames, by key; and every public address, wherever it appears,

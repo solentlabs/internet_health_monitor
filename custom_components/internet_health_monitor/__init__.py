@@ -22,6 +22,7 @@ from homeassistant.helpers.hassio import is_hassio
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.system_info import async_get_system_info
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 
 from solentlabs.internet_health_monitor_core import timing
 from solentlabs.internet_health_monitor_core.network_diagnostics import (
@@ -134,7 +135,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: InternetHealthConfigEntr
     _show_hidden_usage_sensors(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _remove_stale_entities(hass, entry)
+    _LOGGER.info(
+        "Initialized — polling every %d s; %s. Enable debug logging for per-poll details.",
+        timing.POLL_INTERVAL_S,
+        _speed_test_summary(entry.runtime_data.speed_test),
+    )
     return True
+
+
+def _speed_test_summary(speed_test: SpeedTestCoordinator | None) -> str:
+    """The speed test part of the Initialized line: the service and when the next automatic test runs."""
+    if speed_test is None:
+        return "speed tests off"
+    if speed_test.next_automatic is None:
+        return f"speed tests: {speed_test.backend}, by button or automation only"
+    when = dt_util.as_local(speed_test.next_automatic).strftime("%Y-%m-%d %H:%M")
+    return f"speed tests: {speed_test.backend}, next automatic test {when}"
 
 
 async def _async_speed_test(

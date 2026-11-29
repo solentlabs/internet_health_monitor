@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- IHM logs at INFO unless you set its level in HA, so the diagnostics
+  download carries recent history by default. A few lines appear in
+  HA's log at startup, then one per gateway or route change or skipped
+  automatic test.
+- Setup ends with an Initialized line: the poll interval, the speed
+  test service and when the next automatic test runs.
+- The first gateway logs as "Gateway found", and a lost one as
+  "Gateway lost", instead of "Gateway is now … (was None)".
+
 ## [0.2.0] - 2026-11-29
 
 ### Changed

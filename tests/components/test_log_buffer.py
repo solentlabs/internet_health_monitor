@@ -22,8 +22,16 @@ HA_LOGGER, CORE_LOGGER = LOGGERS
 # fmt: off
 LEVEL_CASES: list[tuple[int, bool, bool]] = [
     (logging.DEBUG,   True,  True),   # debug logging on: everything
-    (logging.INFO,    True,  False),  # HA's default
+    (logging.INFO,    True,  False),  # IHM's default
     (logging.WARNING, False, False),  # the user turned IHM down
+]
+
+# A logger's own level before setup -> its level after. Unset (HA's default) becomes INFO,
+# so the diagnostics carry history; a level HA or the user set is kept.
+SETUP_LEVEL_CASES: list[tuple[str, int, int]] = [
+    ("unset",            logging.NOTSET,  logging.INFO),
+    ("debug logging on", logging.DEBUG,   logging.DEBUG),
+    ("user set warning", logging.WARNING, logging.WARNING),
 ]
 # fmt: on
 
@@ -38,10 +46,10 @@ def restore_levels() -> Iterator[None]:
 
 
 def _buffer(hass: HomeAssistant) -> LogBuffer:
-    """Set up the buffer, with both loggers at INFO as HA's default leaves them."""
-    async_setup_log_buffer(hass)
+    """Set up the buffer with both loggers unset, as HA leaves them without logger settings."""
     for name in LOGGERS:
-        logging.getLogger(name).setLevel(logging.INFO)
+        logging.getLogger(name).setLevel(logging.NOTSET)
+    async_setup_log_buffer(hass)
     return hass.data[DATA_LOG_BUFFER]
 
 
@@ -93,7 +101,7 @@ async def test_keeps_only_the_newest(hass: HomeAssistant) -> None:
 
 @pytest.mark.parametrize("level,info_kept,debug_kept", LEVEL_CASES)
 async def test_follows_ha_logger_settings(hass: HomeAssistant, level: int, info_kept: bool, debug_kept: bool) -> None:
-    """The buffer keeps what the logger's level lets through; it never changes the level."""
+    """The buffer keeps what the logger's level lets through; a level set after setup is kept."""
     buffer = _buffer(hass)
     logging.getLogger(CORE_LOGGER).setLevel(level)
     logging.getLogger(CORE_LOGGER).info("info")
@@ -101,6 +109,17 @@ async def test_follows_ha_logger_settings(hass: HomeAssistant, level: int, info_
     expected = [m for m, kept in (("info", info_kept), ("debug", debug_kept)) if kept]
     assert [r["message"] for r in buffer.records()] == expected
     assert logging.getLogger(CORE_LOGGER).level == level
+
+
+@pytest.mark.parametrize(("description", "before", "after"), SETUP_LEVEL_CASES, ids=[c[0] for c in SETUP_LEVEL_CASES])
+async def test_setup_sets_info_unless_a_level_is_set(
+    hass: HomeAssistant, description: str, before: int, after: int
+) -> None:
+    """Setup raises an unset logger to INFO, whatever HA's default level; a level already set wins."""
+    for name in LOGGERS:
+        logging.getLogger(name).setLevel(before)
+    async_setup_log_buffer(hass)
+    assert [logging.getLogger(name).level for name in LOGGERS] == [after, after]
 
 
 async def test_setup_again_replaces_the_buffer(hass: HomeAssistant) -> None:
