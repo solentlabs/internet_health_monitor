@@ -84,7 +84,7 @@ jobs:
           cd custom_components/internet_health_monitor
           zip -r "$GITHUB_WORKSPACE/internet_health_monitor.zip" . -x "*__pycache__*"
           zip -j "$GITHUB_WORKSPACE/internet_health_monitor.zip" "$GITHUB_WORKSPACE/LICENSE"
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           body_path: ${{ runner.temp }}/notes.md
           prerelease: ${{ steps.notes.outputs.prerelease }}

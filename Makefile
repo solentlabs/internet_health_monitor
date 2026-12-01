@@ -124,7 +124,7 @@ format-check:
 # Markdown, as VS Code's markdownlint extension runs it (.markdownlint.jsonc). Same as CI.
 markdownlint:
 	@echo "Running markdownlint..."
-	@git ls-files '*.md' | xargs npx --yes markdownlint-cli2@0.24.1
+	@git ls-files '*.md' | xargs npx --yes markdownlint-cli2@0.24.2
 
 spell-check:
 	@npx --yes cspell@10 --config cspell.config.yaml --gitignore --dot --no-progress "**/*.{py,md,yaml,yml,json,toml,sh,txt}"

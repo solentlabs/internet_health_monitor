@@ -63,7 +63,7 @@ jobs:
         run: npx --yes pyright@1.1.414 --pythonpath "$(which python)"
 
       - name: Run markdownlint (as VS Code runs it, .markdownlint.jsonc; same as make markdownlint)
-        run: git ls-files '*.md' | xargs npx --yes markdownlint-cli2@0.24.1
+        run: git ls-files '*.md' | xargs npx --yes markdownlint-cli2@0.24.2
 
       - name: Run tests
         run: pytest --cov-report=xml
@@ -74,7 +74,7 @@ jobs:
           coverage report --include="*/solentlabs/internet_health_monitor_core/*" --fail-under=90
 
       - name: Upload coverage
-        uses: codecov/codecov-action@v4
+        uses: codecov/codecov-action@v7
         if: matrix.ha == 'minimum'
         with:
           files: ./coverage.xml

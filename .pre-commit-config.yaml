@@ -9,7 +9,7 @@ default_stages: [pre-commit]
 repos:
   # Code formatting with Black
   - repo: https://github.com/psf/black
-    rev: 24.10.0
+    rev: 26.10.1
     hooks:
       - id: black
         language_version: python3
@@ -17,7 +17,7 @@ repos:
 
   # Linting with Ruff
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.8.2
+    rev: v0.17.6
     hooks:
       - id: ruff
         args: [--fix]
@@ -35,7 +35,7 @@ repos:
 
   # Type checking with mypy
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.11.2
+    rev: v2.4.1
     hooks:
       - id: mypy
         # custom_components/ has no __init__.py; without explicit bases mypy
@@ -56,7 +56,7 @@ repos:
 
   # General file checks
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: v6.0.0
     hooks:
       - id: trailing-whitespace
       - id: end-of-file-fixer
@@ -74,7 +74,7 @@ repos:
 
   # Shell script formatting
   - repo: https://github.com/scop/pre-commit-shfmt
-    rev: v3.10.0-1
+    rev: v3.14.1-1
     hooks:
       - id: shfmt
         args: ["-i", "2", "-ci"]
@@ -88,7 +88,7 @@ repos:
 
   # Python-specific checks
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: v6.0.0
     hooks:
       - id: debug-statements
       - id: check-ast
@@ -109,7 +109,7 @@ repos:
         files: \.(py|md|ya?ml|json|toml|sh|txt)$
       - id: markdownlint
         name: markdownlint (.markdownlint.jsonc, as CI)
-        entry: npx --yes markdownlint-cli2@0.24.1
+        entry: npx --yes markdownlint-cli2@0.24.2
         language: system
         types: [markdown]
       - id: type-check
