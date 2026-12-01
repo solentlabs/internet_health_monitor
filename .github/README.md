@@ -478,7 +478,7 @@ see [Your Own Order or Layout](#your-own-order-or-layout).
 Each measurement has its own row or line; there is no combined score
 ([ADR-004](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/ARCHITECTURE_DECISIONS.md#adr-004-no-composite-health-sensors)).
 Disabled entities are left out, and so are the internet reference's when it is Off.
-Titles and row names are in English; a name you give an entity replaces its row name. If the card fails to load, monitoring is
+The card shows in your Home Assistant language, as the rest of IHM does; a name you give an entity replaces its row name. Generated YAML is in the server's language. If the card fails to load, monitoring is
 unaffected. Design: [docs/DASHBOARD_CARD.md](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/DASHBOARD_CARD.md).
 
 The reachable sensors are connectivity sensors, and HA colors any binary

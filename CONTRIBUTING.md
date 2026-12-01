@@ -176,6 +176,16 @@ loads no other file name. Tests fail if a file is named for another
 code, or if a translation's keys or placeholders differ from
 `strings.json`'s.
 
+When you change English in `strings.json`, a test fails and lists each
+string added, changed or removed since the languages were last
+translated. Edit each language's string only as far as the English
+changed, keeping its wording: corrections from speakers of the language
+live there, and a fresh translation would overwrite them. Then run
+`make translations-refresh`, which checks every language and records
+the new English in `tests/components/translations_source.json`. Commit
+that file with the translations. An English edit that needs no
+translation change, such as punctuation, still needs the refresh.
+
 ## Code of conduct
 
 Everyone taking part agrees to the [Code of Conduct](CODE_OF_CONDUCT.md).

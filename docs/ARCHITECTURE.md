@@ -81,7 +81,8 @@ scheduling. It contains no measurement logic.
 | `diagnostics.py` | HA diagnostics download: options, poll state, the core's result, detection state, usage totals, speed test state and recent logs, redacted (§ Diagnostics). |
 | `log_buffer.py` | `LogBuffer`: the newest 200 records from IHM's and Core's loggers, in memory, for the download. |
 | `redact.py` | What the download leaves out (§ Diagnostics). |
-| `strings.json`, `translations/`, `icons.json` | Every form label, entity name, error message and icon; no names or icons in code. |
+| `strings.json`, `translations/`, `icons.json` | Every form label, entity name, error message, notification, dashboard card text and icon; no names or icons in code. |
+| `common_text.py` | `async_text`: `strings.json` text in one language, for the text HA does not translate itself (the speed test notification, the dashboard card). |
 | `quality_scale.yaml` | Self-assessment against HA's quality scale; .github/README.md § Quality Scale renders it. |
 
 ## One Poll

@@ -17,7 +17,6 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_call_later, async_track_point_in_utc_time
 from homeassistant.helpers.storage import Store
-from homeassistant.helpers.translation import async_get_translations
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -42,6 +41,7 @@ from solentlabs.internet_health_monitor_core.timing import (
     SPEED_TEST_MLAB_AUTOMATED_WAIT_MAX_S,
 )
 
+from .common_text import async_text
 from .const import DOMAIN
 from .usage import UsageTracker
 
@@ -354,11 +354,7 @@ class SpeedTestCoordinator(DataUpdateCoordinator[SpeedTestResult | None]):
 
     async def _async_notify(self) -> None:
         """Tell the person who started the test how it went, in HA's language."""
-        strings = await async_get_translations(self.hass, self.hass.config.language, "common", {DOMAIN})
-
-        def text(key: str, **values: str) -> str:
-            return str(strings[f"component.{DOMAIN}.common.{key}"]).format(**values)
-
+        text = await async_text(self.hass, self.hass.config.language)
         if self.last_update_success and self.data:
             grade = self.data.bufferbloat_grade or "-"
             title = text("speed_test_done_title")

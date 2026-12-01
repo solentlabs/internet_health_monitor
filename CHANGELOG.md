@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The dashboard card shows in your Home Assistant language: its titles,
+  row names, table headings and the Run speed test confirmation, its
+  settings form and the hop layout choices. It switches when you change
+  your language. The `generate_dashboard_card` action's YAML is in the
+  server's language.
 - IHM logs at INFO unless you set its level in HA, so the diagnostics
   download carries recent history by default. A few lines appear in
   HA's log at startup, then one per gateway or route change or skipped

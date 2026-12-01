@@ -41,6 +41,13 @@ _ALLOW_IDENTICAL = frozenset(
         "Core",
         "Supervised",
         "Backend",
+        "Bufferbloat",
+        "DNS",
+        "Download",
+        "Gateway",
+        "Hop {number}",
+        "Jitter",
+        "Upload",
         "Bridge",
         "Container",
         "Ethernet",
@@ -80,6 +87,20 @@ VIOLATIONS = [
                  "config.step.user uses ['choice'], code passes ['pick']", id="step-renamed"),
     pytest.param("pass", "config.step.user.description: has placeholders but no call fills them",
                  id="unfilled"),
+]
+# fmt: on
+
+
+# The record of the English the languages were translated from, and how to update it.
+SOURCE = Path(__file__).with_name("translations_source.json")
+REFRESH = "make translations-refresh"
+# English now, the record, and the lines reported.
+# fmt: off
+OUTDATED_CASES = [
+    pytest.param({"a": "One"},             {"a": "One"}, [],                                        id="same"),
+    pytest.param({"a": "One", "b": "Two"}, {"a": "One"}, ["added    b: 'Two'"],                     id="added"),
+    pytest.param({},                       {"a": "One"}, ["removed  a: 'One'"],                     id="removed"),
+    pytest.param({"a": "Won"},             {"a": "One"}, ["changed  a\n  was: 'One'\n  now: 'Won'"], id="changed"),
 ]
 # fmt: on
 
@@ -211,3 +232,35 @@ def test_each_mismatch_is_reported(call: str, expected: str) -> None:
     """Each rule fires on the mismatch it guards against."""
     problems = _problems({"example.py": _FIXTURE_CODE.format(call=call)}, _FIXTURE_STRINGS, {})
     assert any(expected in problem for problem in problems), problems
+
+
+def _outdated(english: dict[str, str], source: dict[str, str]) -> list[str]:
+    """Each English string added, changed or removed since the languages were translated."""
+    lines: list[str] = []
+    for path in sorted(english.keys() | source.keys()):
+        old, new = source.get(path), english.get(path)
+        if old == new:
+            continue
+        if old is None:
+            lines.append(f"added    {path}: {new!r}")
+        elif new is None:
+            lines.append(f"removed  {path}: {old!r}")
+        else:
+            lines.append(f"changed  {path}\n  was: {old!r}\n  now: {new!r}")
+    return lines
+
+
+def test_english_is_what_the_languages_were_translated_from() -> None:
+    """An English edit fails until every language follows it, so no translation keeps the old meaning."""
+    english = {path: str(value) for path, value in _leaves(STRINGS).items()}
+    outdated = _outdated(english, json.loads(SOURCE.read_text(encoding="utf-8")))
+    assert not outdated, (
+        "English changed since the languages were translated. Edit each language's string only as far as\n"
+        f"the English changed, keeping its wording, then run {REFRESH}:\n" + "\n".join(outdated)
+    )
+
+
+@pytest.mark.parametrize(("english", "source", "expected"), OUTDATED_CASES)
+def test_each_english_change_is_reported(english: dict[str, str], source: dict[str, str], expected: list[str]) -> None:
+    """Additions, edits and removals each show with their text."""
+    assert _outdated(english, source) == expected

@@ -21,6 +21,7 @@ from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
 from custom_components.internet_health_monitor.card import CARD_MODULE, CARD_URL_BASE, async_register_card
 from custom_components.internet_health_monitor.card.commands import CARD_CONFIG_COMMAND, ERR_CARD_UNAVAILABLE
+from custom_components.internet_health_monitor.common_text import async_text
 from custom_components.internet_health_monitor.const import DOMAIN, VERSION
 from custom_components.internet_health_monitor.dashboard import CARD_OPTIONS_SCHEMA, PATH_ICONS, build_card_config
 from custom_components.internet_health_monitor.services import SERVICE_GENERATE_DASHBOARD_CARD
@@ -28,6 +29,8 @@ from custom_components.internet_health_monitor.services import SERVICE_GENERATE_
 from .conftest import SetupEntry, entity_id, make_result
 
 FRONTEND = Path(__file__).parents[2] / "custom_components" / DOMAIN / "card" / "frontend"
+STRINGS: dict[str, Any] = json.loads((FRONTEND.parents[1] / "strings.json").read_text(encoding="utf-8"))
+GERMAN: dict[str, Any] = json.loads((FRONTEND.parents[1] / "translations" / "de.json").read_text(encoding="utf-8"))
 
 GATEWAY_REACHABLE = "binary_sensor.internet_health_gateway_reachable"
 INTERNET_REACHABLE = "binary_sensor.internet_health_internet_reachable"
@@ -132,6 +135,11 @@ LAYOUT_CASES: list[tuple[dict[str, Any], dict[str, Any], list[str], str]] = [
 # fmt: on
 
 
+async def _card(hass: HomeAssistant, options: dict[str, Any] | None = None, language: str = "en") -> dict[str, Any]:
+    """The layout for *options* in *language*."""
+    return build_card_config(hass, CARD_OPTIONS_SCHEMA(options or {}), await async_text(hass, language))
+
+
 def _titles(card: dict[str, Any]) -> list[str]:
     """Each part's title."""
     return [part["title"] for part in card["cards"]]
@@ -140,7 +148,7 @@ def _titles(card: dict[str, Any]) -> list[str]:
 async def test_default_layout(hass: HomeAssistant, setup_entry: SetupEntry) -> None:
     """A new install's card: status, one card per hop, then hop latency, DNS, jitter and loss graphs."""
     await setup_entry()
-    assert build_card_config(hass, CARD_OPTIONS_SCHEMA({})) == DEFAULT_CARD
+    assert await _card(hass) == DEFAULT_CARD
 
 
 @pytest.mark.parametrize("entry_options,card_options,expected,desc", LAYOUT_CASES, ids=[c[3] for c in LAYOUT_CASES])
@@ -154,7 +162,7 @@ async def test_layout_follows_options(
 ) -> None:
     """Parts follow the card's options and the entities the entry created."""
     await setup_entry(**entry_options)
-    assert _titles(build_card_config(hass, CARD_OPTIONS_SCHEMA(card_options))) == expected, desc
+    assert _titles(await _card(hass, card_options)) == expected, desc
 
 
 async def test_layout_uses_registry_ids_names_and_skips_disabled(hass: HomeAssistant, setup_entry: SetupEntry) -> None:
@@ -166,7 +174,7 @@ async def test_layout_uses_registry_ids_names_and_skips_disabled(hass: HomeAssis
     assert hop_1 and hop_3
     registry.async_update_entity(hop_1, new_entity_id="sensor.my_router", name="My router")
     registry.async_update_entity(hop_3, disabled_by=er.RegistryEntryDisabler.USER)
-    graph = build_card_config(hass, CARD_OPTIONS_SCHEMA({}))["cards"][5]
+    graph = (await _card(hass))["cards"][5]
     assert graph["entities"] == [
         {"entity": "sensor.my_router", "name": "My router"},
         {"entity": _hop(2, "latency"), "name": "ISP"},
@@ -177,7 +185,7 @@ async def test_layout_uses_registry_ids_names_and_skips_disabled(hass: HomeAssis
 async def test_graph_hours_applies_to_every_graph(hass: HomeAssistant, setup_entry: SetupEntry) -> None:
     """graph_hours sets hours_to_show on each history graph."""
     await setup_entry()
-    card = build_card_config(hass, CARD_OPTIONS_SCHEMA({"graph_hours": 48}))
+    card = await _card(hass, {"graph_hours": 48})
     assert {part["hours_to_show"] for part in card["cards"] if part["type"] == "history-graph"} == {48}
 
 
@@ -204,7 +212,7 @@ async def test_layout_errors(
     if with_entry:
         await setup_entry()
     with pytest.raises(ServiceValidationError) as err:
-        build_card_config(hass, CARD_OPTIONS_SCHEMA(card_options))
+        await _card(hass, card_options)
     assert err.value.translation_key == key
 
 
@@ -240,7 +248,7 @@ async def test_action_returns_the_layout_as_yaml(hass: HomeAssistant, setup_entr
     )
     assert response is not None
     assert isinstance(response["yaml"], str)
-    assert parse_yaml(response["yaml"]) == build_card_config(hass, CARD_OPTIONS_SCHEMA({"include_jitter": False}))
+    assert parse_yaml(response["yaml"]) == await _card(hass, {"include_jitter": False})
 
 
 async def test_action_without_entry_raises(hass: HomeAssistant, setup_entry: SetupEntry) -> None:
@@ -273,6 +281,38 @@ async def test_websocket_command(
     reply = await client.receive_json()
     assert not reply["success"]
     assert reply["error"]["code"] == "invalid_format"
+
+
+async def test_websocket_command_in_the_viewers_language(
+    hass: HomeAssistant, setup_entry: SetupEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    """The card's layout and its reason for none follow the language it sends; an unknown language is refused."""
+    client = await hass_ws_client(hass)
+    await setup_entry()
+
+    await client.send_json_auto_id({"type": CARD_CONFIG_COMMAND, "language": "de"})
+    reply = await client.receive_json()
+    assert reply["result"]["card"] == await _card(hass, language="de")
+    assert reply["result"]["card"]["cards"][0]["title"] == GERMAN["common"]["card_network_status"]
+
+    await client.send_json_auto_id({"type": CARD_CONFIG_COMMAND, "options": ALL_OFF, "language": "de"})
+    reply = await client.receive_json()
+    assert reply["error"]["message"] == GERMAN["exceptions"]["nothing_to_show"]["message"]
+
+    await client.send_json_auto_id({"type": CARD_CONFIG_COMMAND, "language": "xx"})
+    reply = await client.receive_json()
+    assert reply["error"]["code"] == "invalid_format"
+
+
+async def test_action_uses_the_servers_language(hass: HomeAssistant, setup_entry: SetupEntry) -> None:
+    """The action has no viewer, so its YAML is in HA's language."""
+    await setup_entry()
+    hass.config.language = "de"
+    response = await hass.services.async_call(
+        DOMAIN, SERVICE_GENERATE_DASHBOARD_CARD, {}, blocking=True, return_response=True
+    )
+    assert response is not None
+    assert parse_yaml(str(response["yaml"])) == await _card(hass, language="de")
 
 
 # ┌──────────────────────┬───────────────────────┬──────────────────────────────────────┐
@@ -339,6 +379,23 @@ def test_card_form_matches_schema() -> None:
     source = (FRONTEND / CARD_MODULE).read_text(encoding="utf-8")
     form = {name: parse_yaml(default) for name, default in FORM_FIELD.findall(source)}
     assert form == CARD_OPTIONS_SCHEMA({})
+
+
+def _js_object(source: str, name: str) -> dict[str, str]:
+    """A flat ``const NAME = { key: "text", ... }`` from the card's module."""
+    match = re.search(rf"const {name} = \{{(.*?)\}};", source, re.S)
+    assert match, name
+    return dict(re.findall(r'(\w+): "([^"]*)"', match.group(1)))
+
+
+def test_card_english_fallbacks_match_strings() -> None:
+    """The card's English labels, choices and message equal strings.json, so a failed lookup reads the same."""
+    source = (FRONTEND / CARD_MODULE).read_text(encoding="utf-8")
+    fields = STRINGS["services"]["generate_dashboard_card"]["fields"]
+    assert _js_object(source, "LABELS") == {name: field["name"] for name, field in fields.items()}
+    assert _js_object(source, "HOP_LAYOUTS") == STRINGS["selector"]["hop_layout"]["options"]
+    load_failed = re.search(r'const LOAD_FAILED = "([^"]*)";', source)
+    assert load_failed and load_failed.group(1) == STRINGS["common"]["card_load_failed"]
 
 
 # Bufferbloat gauge bands: Waveform's scale (R3), from each grade's lower bound. Success color up
@@ -411,7 +468,7 @@ async def test_speed_test_part_appears_with_a_backend(hass: HomeAssistant, setup
     """With a speed test service, the card adds readings, the grade gauge full width, the direction gauges side by
     side, and a throughput graph; off hides them."""
     await setup_entry(speed_test_backend="cloudflare")
-    card = build_card_config(hass, CARD_OPTIONS_SCHEMA({}))
+    card = await _card(hass)
     speed, run, grade, directions, throughput = card["cards"][-5:]
     assert (speed["title"], speed["entities"][0], speed["entities"][-2:]) == (
         "Speed test",
@@ -433,7 +490,7 @@ async def test_speed_test_part_appears_with_a_backend(hass: HomeAssistant, setup
         {"entity": f"{SENSOR}download", "name": "Download"},
         {"entity": f"{SENSOR}upload", "name": "Upload"},
     ]
-    hidden = build_card_config(hass, CARD_OPTIONS_SCHEMA({"include_speed_test": False}))
+    hidden = await _card(hass, {"include_speed_test": False})
     assert len(hidden["cards"]) == len(card["cards"]) - 5
 
 
@@ -445,7 +502,7 @@ async def test_disabled_sensor_has_no_gauge(hass: HomeAssistant, setup_entry: Se
         disabled = entity_id(hass, "sensor", entry, key)
         assert disabled
         registry.async_update_entity(disabled, disabled_by=er.RegistryEntryDisabler.USER)
-    card = build_card_config(hass, CARD_OPTIONS_SCHEMA({}))
+    card = await _card(hass)
     assert card["cards"][-2] == {"type": "horizontal-stack", "cards": [DOWNLOAD_GAUGE]}
 
 
@@ -481,7 +538,7 @@ COMBINED = """| | Latency | Jitter | Loss | Address |
 async def test_combined_path_card_renders(hass: HomeAssistant, setup_entry: SetupEntry) -> None:
     """One markdown card: a row per point, its latency, jitter, loss and address across."""
     await setup_entry()
-    card = build_card_config(hass, CARD_OPTIONS_SCHEMA({"hop_layout": "table"}))
+    card = await _card(hass, {"hop_layout": "table"})
     path = card["cards"][1]
     assert (path["type"], path["title"]) == ("markdown", "Network path")
     assert Template(path["content"], hass).async_render(parse_result=False) == COMBINED
@@ -492,7 +549,7 @@ async def test_combined_path_card_leaves_out_the_reference_when_off(
 ) -> None:
     """With the internet reference off there is no Internet row."""
     await setup_entry(internet_reference="off")
-    path = build_card_config(hass, CARD_OPTIONS_SCHEMA({"hop_layout": "table"}))["cards"][1]
+    path = (await _card(hass, {"hop_layout": "table"}))["cards"][1]
     rendered = Template(path["content"], hass).async_render(parse_result=False)
     assert "Internet" not in rendered
     assert rendered.splitlines()[-1].startswith('| <ha-icon icon="mdi:server-network"></ha-icon> Hop 3 |')
@@ -504,7 +561,7 @@ async def test_combined_path_card_shows_dashes_until_measured(
     """A hop not found yet reads a dash for each value and its address: not "unknown ms" or "None"."""
     poll.return_value = make_result(hops=[])
     await setup_entry()
-    path = build_card_config(hass, CARD_OPTIONS_SCHEMA({"hop_layout": "table"}))["cards"][1]
+    path = (await _card(hass, {"hop_layout": "table"}))["cards"][1]
     rendered = Template(path["content"], hass).async_render(parse_result=False)
     assert rendered.splitlines()[3] == '| <ha-icon icon="mdi:wan"></ha-icon> ISP | – | – | – | – |'
     assert "unknown" not in rendered and "None" not in rendered
