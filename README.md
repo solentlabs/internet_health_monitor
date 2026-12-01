@@ -5,6 +5,9 @@
 
 Monitor your internet connection's health from Home Assistant. Internet Health Monitor measures latency, jitter and packet loss to your router, the next two routers past it and an address past your ISP, so you can tell whether a problem starts at home, on your line or beyond. Works with any ISP.
 
+> **⭐ If you find this integration useful, please [star it on GitHub](https://github.com/solentlabs/internet_health_monitor)!**
+> It helps others find the project.
+
 ## Features
 
 - Latency, jitter and packet loss every 60 seconds for your gateway, your ISP's first router and the one after it

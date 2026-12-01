@@ -36,18 +36,20 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Cache pip dependencies
-        uses: actions/cache@v4
+      # uv, as make setup installs: the same resolver locally and in CI, and its cache
+      # holds built wheels, so a run installs rather than resolves and downloads.
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10
         with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-ha-${{ matrix.ha }}-pip-${{ hashFiles('requirements-dev.txt', 'ha-minimum.txt') }}
-          restore-keys: |
-            ${{ runner.os }}-ha-${{ matrix.ha }}-pip-
+          enable-cache: true
+          cache-suffix: ha-${{ matrix.ha }}
+          cache-dependency-glob: |
+            requirements-dev.txt
+            ha-minimum.txt
+            packages/internet_health_monitor_core/pyproject.toml
 
       - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt ${{ matrix.constraints }}
+        run: uv pip install --system -r requirements-dev.txt ${{ matrix.constraints }}
 
       - name: Run linting
         run: |
@@ -97,10 +99,14 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          cache-dependency-glob: packages/internet_health_monitor_core/pyproject.toml
+
       - name: Install Core and test tools
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e packages/internet_health_monitor_core pytest pytest-asyncio pytest-cov pytest-socket
+        run: uv pip install --system -e packages/internet_health_monitor_core pytest pytest-asyncio pytest-cov pytest-socket
 
       - name: Run Core tests
         run: pytest packages/internet_health_monitor_core/tests --no-cov -p no:cacheprovider

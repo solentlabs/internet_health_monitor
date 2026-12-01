@@ -14,14 +14,14 @@
 
 A **Solent Labs** Home Assistant integration that monitors your internet connection's health: latency, jitter and packet loss at your gateway, your ISP's first routers and an address past your ISP, so you can see where a slowdown starts.
 
+> **⭐ If you find this integration useful, please [star it on GitHub](https://github.com/solentlabs/internet_health_monitor)!**
+> It helps others find the project.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/solentlabs/internet_health_monitor/main/images/dashboard-screenshot-dark.png">
   <img src="https://raw.githubusercontent.com/solentlabs/internet_health_monitor/main/images/dashboard-screenshot.png" alt="Internet Health dashboard card" width="700">
 </picture>
 
-> **⭐ If you find this integration useful, please star this repo!**
-> It helps others find the project.
->
 > **🤖 AI-Assisted Development**: This project uses AI-assisted development (Claude) to accelerate implementation while maintaining human oversight for architecture and community decisions.
 
 ## Features
