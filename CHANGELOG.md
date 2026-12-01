@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The first gateway logs as "Gateway found", and a lost one as
   "Gateway lost", instead of "Gateway is now … (was None)".
 
+### Fixed
+
+- The Simplified Chinese translation loads. Its file was named for a
+  language code Home Assistant never asks for, so Chinese showed English.
+
 ## [0.2.0] - 2026-11-29
 
 ### Changed

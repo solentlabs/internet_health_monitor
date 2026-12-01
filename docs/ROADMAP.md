@@ -132,7 +132,7 @@ Decided 2026-11-19: build both, as diagnostic sensors.
 
 ### Phase 5: Quality & Release
 
-- [x] Multi-language support: de, es, fr, pt-BR, zh-CN, plus en
+- [x] Multi-language support: de, es, fr, pt-BR, zh-Hans, plus en
 - [x] Comprehensive test coverage
   - [x] Unit tests for all core modules
   - [x] Integration tests on a real in-memory HA (`tests/components/conftest.py`)
