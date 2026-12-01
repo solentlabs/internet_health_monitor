@@ -232,4 +232,4 @@ ARCHITECTURE_DECISIONS.md § ADR-011.
 
 *Created: 2025-11-28*
 *Updated: 2026-11-28*
-*Status: 0.2.0 released and in HACS's default list, not yet promoted; soaking (Path to Release complete)*
+*Status: 0.3.0 released and in HACS's default list, not yet promoted; soaking (Path to Release complete)*

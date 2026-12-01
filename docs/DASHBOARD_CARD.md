@@ -183,8 +183,25 @@ In the suite (`tests/components/test_dashboard.py`):
 - The form's fields and defaults match the schema; its English labels,
   choices and load-failure message match `strings.json`.
 
-By hand on the local HA (no JS test tooling, and the module holds no
-layout): the card appears in Add card, the form saves and redraws, and
-the card renders after a cold restart without a browser reload. With
-the user's language set to another one, the form, the choices and the
-layout show in it, and switch back when it is changed.
+The card's module (`tests/card/internet-health-card.test.mjs`), with
+Node's built-in test runner and no dependencies: the module runs against
+a stub of the page, `hass` and the element registry, with `localize`
+built from the real `translations/*.json`. `tests/components/test_card_frontend.py`
+runs it with the suite, so it gates CI, and fails below 95% of the
+module's lines covered, the HA layer's threshold. It covers:
+
+- Registration: the element is defined and listed in Add card once.
+- The form: labels and choices in the viewer's language from the
+  translation files, English when the page, its `hass` or a lookup is
+  missing or fails.
+- Rendering: the command is sent the options and the viewer's language;
+  a language change re-fetches; a config change re-fetches; an
+  unavailable card shows the command's message; another failure shows
+  `common.card_load_failed` in the viewer's language and waits 30 s
+  before retrying; `setConfig` refuses an invalid value.
+
+By hand on the local HA, what a stub cannot show: HA's editor awaiting
+`getConfigForm` and its `home-assistant` element (ADR-018), so the
+form's choices show in the user's language; the card in Add card; the
+form saving and redrawing; the card rendering after a cold restart
+without a browser reload.
