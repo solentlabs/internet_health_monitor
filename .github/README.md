@@ -12,7 +12,7 @@
 <!-- Meta -->
 [![AI Assisted](https://img.shields.io/badge/AI-Claude%20Assisted-5A67D8.svg)](https://claude.ai)
 
-A **Solent Labs** Home Assistant integration that measures the path from Home Assistant to the internet: latency, jitter and packet loss at your gateway, your ISP's first routers and an address past your ISP, so you can see where a slowdown starts.
+A **Solent Labs** Home Assistant integration that monitors your internet connection's health: latency, jitter and packet loss at your gateway, your ISP's first routers and an address past your ISP, so you can see where a slowdown starts.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/solentlabs/internet_health_monitor/main/images/dashboard-screenshot-dark.png">
