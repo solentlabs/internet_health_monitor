@@ -154,16 +154,18 @@ README's card section and the action's description point to them.
   (`services.generate_dashboard_card.fields.<option>.name`) and the hop
   layout's choices `selector.hop_layout`, the strings the action's form
   shows, so both forms read the same in every language. `computeLabel`
-  reads a label with HA's `localize`, once the card has loaded the
-  integration's `services` and `common` translations
-  (`hass.loadBackendTranslation`). HA's card editor gives a dropdown's
-  choices no translation lookup (frontend `hui-form-editor.ts` passes no
-  `localizeValue`, read 2026-12-01), but it awaits `getConfigForm`
-  (`hui-card-element-editor.ts`), so the form loads the `selector`
-  translations first, through the `hass` of the page's
-  `home-assistant` element, and labels the choices from them. The
-  card's English labels are the fallback wherever a lookup fails, and a
-  test keeps them equal to `strings.json`. The Add card picker's name
+  reads a label with HA's `localize`, once the integration's `services`
+  translations are loaded (`hass.loadBackendTranslation`, REFERENCES.md
+  § R30). HA's card editor gives a dropdown's choices no translation
+  lookup, but it awaits `getConfigForm`, so the form loads the
+  `selector` translations first, through the `hass` of the page's
+  `home-assistant` element, and labels the choices with the `localize`
+  that load resolves with (R30). HA documents neither the page's `hass`
+  nor an awaited `getConfigForm`; a release that changes either leaves
+  the choices in English and nothing else
+  ([ARCHITECTURE_DECISIONS.md § ADR-018](ARCHITECTURE_DECISIONS.md#adr-018-card-form-choices-translated-through-undocumented-frontend-behavior)).
+  The card's English labels are the fallback wherever a lookup fails,
+  and a test keeps them equal to `strings.json`. The Add card picker's name
   and description stay English: HA gives them no translation lookup.
 
 ## Verification

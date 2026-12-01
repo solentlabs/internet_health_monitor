@@ -159,17 +159,17 @@ class InternetHealthCard extends HTMLElement {
   }
 }
 
-// The hop layout's choices in the viewer's language, through the page's hass (the form is
-// built before any card instance is handed to it); English if anything is missing.
+// The hop layout's choices in the viewer's language, through the page's hass: the form is
+// built before any card instance is handed to it. HA documents neither the page's hass nor an
+// awaited getConfigForm, so either may change; the choices then read English (ADR-018).
 async function localizedChoices() {
   let localize = null;
   try {
     const page = document.querySelector("home-assistant");
     if (page && page.hass && page.hass.loadBackendTranslation) {
-      // The choices, and the field labels computeLabel reads.
-      await Promise.all(["selector", "services"].map((part) => page.hass.loadBackendTranslation(part, DOMAIN)));
-      // Loading replaces hass, so read it again for a localize that holds the new strings.
-      localize = document.querySelector("home-assistant").hass.localize;
+      // The field labels computeLabel reads, then the choices: it resolves with a localize that knows them.
+      await page.hass.loadBackendTranslation("services", DOMAIN);
+      localize = await page.hass.loadBackendTranslation("selector", DOMAIN);
     }
   } catch (err) {
     localize = null;

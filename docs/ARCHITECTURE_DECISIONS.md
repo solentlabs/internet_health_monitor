@@ -24,6 +24,7 @@ Use cases: [USE_CASES.md](USE_CASES.md) (`UC-<n>`).
 | [015](#adr-015-internet-reference-ping-on-by-default-to-cloudflare) | Internet reference ping, on by default, to Cloudflare | Accepted |
 | [016](#adr-016-gateway-hops-and-dns-always-run) | Gateway, hops and DNS always run | Accepted |
 | [017](#adr-017-speed-test-latency-measured-as-waveform-measures-it) | Speed test latency measured as Waveform measures it | Accepted |
+| [018](#adr-018-card-form-choices-translated-through-undocumented-frontend-behavior) | Card form choices translated through undocumented frontend behavior | Open |
 
 ---
 
@@ -705,3 +706,33 @@ to run past it.
 **Constraint:** Speed test latency stays measured as REFERENCES.md § R3
 records Waveform's method, unless this ADR is rewritten first.
 Re-reading Waveform and updating R3 is a deliberate change.
+
+---
+
+## ADR-018: Card form choices translated through undocumented frontend behavior
+
+**Status:** Open
+
+**Context:** The card shows in the viewer's language (DASHBOARD_CARD.md
+§ Layout). Its form's field labels use HA's documented `computeLabel`
+and `localize`, but HA's card editor offers no way to translate a
+dropdown's choices, so the hop layout's two choices would stay English
+while the rest of the card is translated (REFERENCES.md § R30).
+
+**Decision (recommended):** Translate the choices through two
+behaviors HA does not document (R30): the editor awaits a
+`getConfigForm` that returns a Promise, and the form reaches `hass`
+through the page's `home-assistant` element, since no card instance is
+handed to it. With that `hass` it loads the integration's `selector`
+translations and labels the choices with the `localize` the load
+resolves with, which is documented.
+
+**Trade-offs:** A HA release can change either behavior without
+notice. Every step is guarded, so the failure is the two choices in
+English; the field labels, the layout and monitoring are unaffected.
+The alternative, English choices always, has no such risk but leaves
+the one untranslated text in the card.
+
+**Constraint:** The undocumented access stays confined to labeling the
+form's choices, with the English fallback and its test; nothing else
+in the card depends on it.

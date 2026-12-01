@@ -627,6 +627,32 @@ Read 2026-11-28 [V]:
   limiting can also create the appearance of latency"; "Consider the
   latency to the final hop when evaluating an MTR report."
 
+## R30. Home Assistant card editor and translations
+
+Read 2026-12-01 for the card's form (DASHBOARD_CARD.md § Card;
+ARCHITECTURE_DECISIONS.md § ADR-018).
+
+- Custom card editor
+  (<https://contributors.home-assistant.io/frontend/custom-ui/card-editor/>)
+  [V]: "Return a schema from the static `getConfigForm()`, and Home
+  Assistant renders the form with the same controls as the built-in
+  cards"; `computeLabel(schema, localize)` "Returns the label of a
+  field." It does not say `getConfigForm` may return a Promise, and it
+  names no way to translate a select's choices.
+- The `hass` object
+  (<https://contributors.home-assistant.io/frontend/reference/hass-object/>)
+  [V]: "`hass.loadBackendTranslation(category, integrations)` loads
+  translations from Core, like `"title"` or `"entity"`, and resolves
+  with a `localize` function that knows them." No page read here
+  describes reaching `hass` outside a card or editor, as through the
+  page's `home-assistant` element.
+- Frontend source, a local copy (release not recorded) [V]:
+  `hui-card-element-editor.ts` returns `getConfigForm()` from an async
+  method, and `hui-element-editor.ts` awaits it before building the
+  form; `hui-form-editor.ts` gives `ha-form` `computeLabel` and
+  `computeHelper` but no `localizeValue`, the hook a select's choices
+  are translated through.
+
 ## Open Verification Items
 
 1. Whether ISP routers deprioritize ICMP aimed at themselves, making a
