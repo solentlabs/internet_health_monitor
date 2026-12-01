@@ -50,6 +50,17 @@ REDETECT_CASES: list[tuple[str, dict, dict, float, int, str | None]] = [
 ]
 # fmt: on
 
+# Gateway on the first poll, then on the next -> the INFO line logged for the change (None: no line).
+# fmt: off
+GATEWAY_LOG_CASES: list[tuple[str, str | None, str | None, str | None]] = [
+    ("found at start",  "192.168.1.1", "192.168.1.1", "Gateway found: 192.168.1.1"),
+    ("found later",     None,          "192.168.1.1", "Gateway found: 192.168.1.1"),
+    ("changed",         "192.168.1.1", "192.168.0.1", "Gateway is now 192.168.0.1 (was 192.168.1.1)"),
+    ("lost",            "192.168.1.1", None,          "Gateway lost (was 192.168.1.1)"),
+    ("none at start",   None,          None,          None),
+]
+# fmt: on
+
 
 # Internet reference setting -> what one poll sends (ping_count 2 here). Gateway, hops and
 # DNS always run (ADR-016); the reference alone can be turned off (ADR-015).
@@ -855,6 +866,22 @@ async def test_redetects_without_reset(
         result = await diag.run_diagnostics()
     assert platform.trace_calls == traces  # type: ignore[attr-defined]
     assert result.gateway_ip == gateway
+
+
+@pytest.mark.parametrize(
+    ("description", "first", "then", "expected"), GATEWAY_LOG_CASES, ids=[c[0] for c in GATEWAY_LOG_CASES]
+)
+async def test_gateway_log_line(
+    description: str, first: str | None, then: str | None, expected: str | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The first gateway reads as found, a different one as a change, none after one as lost."""
+    diag = _diag(gateway=first)
+    caplog.set_level(logging.INFO)
+    await diag.run_diagnostics()
+    diag._platform.gateway = then  # type: ignore[attr-defined]
+    await diag.run_diagnostics()
+    lines = [m for m in caplog.messages if m.startswith("Gateway")]
+    assert lines[-1:] == ([expected] if expected else [])
 
 
 @pytest.mark.parametrize(("description", "reference", "sent"), SENT_CASES, ids=[c[0] for c in SENT_CASES])

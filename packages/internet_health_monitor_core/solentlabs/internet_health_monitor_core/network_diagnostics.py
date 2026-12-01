@@ -543,7 +543,12 @@ class NetworkDiagnostics:
         """
         gateway = await self._platform.default_gateway()
         if gateway != self._gateway_ip:
-            _LOGGER.info("Gateway is now %s (was %s)", gateway, self._gateway_ip)
+            if self._gateway_ip is None:
+                _LOGGER.info("Gateway found: %s", gateway)
+            elif gateway is None:
+                _LOGGER.info("Gateway lost (was %s)", self._gateway_ip)
+            else:
+                _LOGGER.info("Gateway is now %s (was %s)", gateway, self._gateway_ip)
             self._gateway_ip = gateway
             self.reset_hops()
         if self._gateway_ip and len(self._hop_ips) < NUM_HOPS and self._trace_due():

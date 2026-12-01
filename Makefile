@@ -14,6 +14,7 @@ help:
 	@echo "  make test-all    - Both, plus coverage gates"
 	@echo "  make test-windows - Run Core once on the Windows host's Python (WSL)"
 	@echo "  make test-quick  - Quick test run (no coverage)"
+	@echo "  make translations-refresh - Record the English the languages now match"
 	@echo "  make clean       - Remove test artifacts and cache files"
 	@echo ""
 	@echo "Code Quality:"
@@ -67,6 +68,11 @@ test-all: test test-current
 # Quick test (no coverage)
 test-quick:
 	@.venv/bin/pytest -x -q
+
+# After updating every language for an English change: check them, then record the English as translated
+translations-refresh:
+	@.venv/bin/pytest -q --no-cov tests/components/test_translations.py -k "not translated_from"
+	@.venv/bin/python scripts/dev/refresh_translations_source.py
 
 # Clean test artifacts
 clean:

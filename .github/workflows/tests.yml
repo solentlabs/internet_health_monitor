@@ -30,6 +30,12 @@ jobs:
         with:
           python-version: "3.14"
 
+      # The card's module is tested with Node's test runner (tests/components/test_card_frontend.py)
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
       - name: Cache pip dependencies
         uses: actions/cache@v4
         with:

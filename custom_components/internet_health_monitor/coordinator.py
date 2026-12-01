@@ -17,7 +17,6 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_call_later, async_track_point_in_utc_time
 from homeassistant.helpers.storage import Store
-from homeassistant.helpers.translation import async_get_translations
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -42,6 +41,7 @@ from solentlabs.internet_health_monitor_core.timing import (
     SPEED_TEST_MLAB_AUTOMATED_WAIT_MAX_S,
 )
 
+from .common_text import async_text
 from .const import DOMAIN
 from .usage import UsageTracker
 
@@ -207,6 +207,7 @@ class SpeedTestCoordinator(DataUpdateCoordinator[SpeedTestResult | None]):
         self._limit = DataLimit.even(0)  # the running test's limit
         self._automatic: CALLBACK_TYPE | None = None
         self._last_automatic: float | None = None  # when the last automatic test started
+        self.next_automatic: datetime | None = None  # when the next automatic test is scheduled
         self._unloaded = False  # a test still running at unload must not touch the entry
         self._running = False  # a test is moving data now; another press is ignored
         entry.async_on_unload(self._cancel_pending)
@@ -241,12 +242,14 @@ class SpeedTestCoordinator(DataUpdateCoordinator[SpeedTestResult | None]):
             start = dt_util.start_of_local_day(dt_util.as_local(now))
             now = start + timedelta(hours=SPEED_TEST_AUTO_START_HOUR, seconds=SPEED_TEST_AUTO_WINDOW_S)
         when = next_automatic_test(now, self._last_automatic, days)
+        self.next_automatic = when
         job: QuickCheckJob = HassJob(self._async_run_automatic, cancel_on_shutdown=True)
         self._automatic = async_track_point_in_utc_time(self.hass, job, dt_util.as_utc(when))
 
     async def _async_run_automatic(self, _now: datetime) -> None:
         """Run an automatic test unless a limit refuses it; a refusal is logged and tried the next night."""
         self._automatic = None
+        self.next_automatic = None
         try:
             run = self._accept(dt_util.utcnow().timestamp(), automated=True)
         except ServiceValidationError as err:
@@ -351,11 +354,7 @@ class SpeedTestCoordinator(DataUpdateCoordinator[SpeedTestResult | None]):
 
     async def _async_notify(self) -> None:
         """Tell the person who started the test how it went, in HA's language."""
-        strings = await async_get_translations(self.hass, self.hass.config.language, "common", {DOMAIN})
-
-        def text(key: str, **values: str) -> str:
-            return str(strings[f"component.{DOMAIN}.common.{key}"]).format(**values)
-
+        text = await async_text(self.hass, self.hass.config.language)
         if self.last_update_success and self.data:
             grade = self.data.bufferbloat_grade or "-"
             title = text("speed_test_done_title")

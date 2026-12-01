@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from ipaddress import IPv4Address
 from types import SimpleNamespace
 from typing import Any
@@ -10,15 +11,20 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from aiohasupervisor import SupervisorError
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
 
 from custom_components.internet_health_monitor.const import (
     CONF_DNS_SERVER,
     CONF_HOP_OWNERSHIP,
     CONF_INTERNET_REFERENCE,
+    CONF_MLAB_CONSENT,
     CONF_PING_COUNT,
+    CONF_SPEED_TEST_AUTOMATIC,
+    CONF_SPEED_TEST_BACKEND,
     DOMAIN,
     VERSION,
 )
@@ -274,3 +280,41 @@ async def test_startup_line(
     ):
         await setup_entry()
     assert expected.format(v=VERSION) in caplog.messages
+
+
+# Speed test options -> the line that ends setup, as Cable Modem Monitor's "Initialized" line:
+# what IHM will do from now on. Setup at 2026-11-19 12:00 local; the random start is 1 h into the window.
+# fmt: off
+INITIALIZED_CASES: list[tuple[str, dict[str, Any], str]] = [
+    ("speed tests off",   {},                                                  "speed tests off"),
+    ("M-Lab, no consent", {CONF_SPEED_TEST_BACKEND: "mlab"},                   "speed tests off"),
+    ("automatic",         {CONF_SPEED_TEST_BACKEND: "cloudflare"},
+                          "speed tests: cloudflare, next automatic test 2026-11-20 02:00"),
+    ("button only",       {CONF_SPEED_TEST_BACKEND: "cloudflare", CONF_SPEED_TEST_AUTOMATIC: False},
+                          "speed tests: cloudflare, by button or automation only"),
+    ("M-Lab",             {CONF_SPEED_TEST_BACKEND: "mlab", CONF_MLAB_CONSENT: True},
+                          "speed tests: mlab, next automatic test 2026-11-20 02:00"),
+]
+# fmt: on
+
+
+@pytest.mark.parametrize(
+    ("description", "options", "speed_tests"), INITIALIZED_CASES, ids=[c[0] for c in INITIALIZED_CASES]
+)
+async def test_initialized_line(
+    setup_entry: SetupEntry,
+    caplog: pytest.LogCaptureFixture,
+    freezer: FrozenDateTimeFactory,
+    description: str,
+    options: dict[str, Any],
+    speed_tests: str,
+) -> None:
+    """Setup ends with one line: the poll interval, the speed test service and when the next automatic test runs."""
+    freezer.move_to(datetime(2026, 11, 19, 12, tzinfo=dt_util.get_default_time_zone()))
+    with (
+        patch("custom_components.internet_health_monitor.coordinator.random.randint", return_value=3600),
+        caplog.at_level(logging.INFO, logger="custom_components.internet_health_monitor"),
+    ):
+        await setup_entry(**options)
+    expected = f"Initialized — polling every 60 s; {speed_tests}. Enable debug logging for per-poll details."
+    assert [m for m in caplog.messages if m.startswith("Initialized")] == [expected]

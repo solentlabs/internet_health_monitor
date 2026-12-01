@@ -12,7 +12,7 @@
 <!-- Meta -->
 [![AI Assisted](https://img.shields.io/badge/AI-Claude%20Assisted-5A67D8.svg)](https://claude.ai)
 
-A **Solent Labs** Home Assistant integration that measures the path from Home Assistant to the internet: latency, jitter and packet loss at your gateway, your ISP's first routers and an address past your ISP, so you can see where a slowdown starts.
+A **Solent Labs** Home Assistant integration that monitors your internet connection's health: latency, jitter and packet loss at your gateway, your ISP's first routers and an address past your ISP, so you can see where a slowdown starts.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/solentlabs/internet_health_monitor/main/images/dashboard-screenshot-dark.png">
@@ -478,7 +478,7 @@ see [Your Own Order or Layout](#your-own-order-or-layout).
 Each measurement has its own row or line; there is no combined score
 ([ADR-004](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/ARCHITECTURE_DECISIONS.md#adr-004-no-composite-health-sensors)).
 Disabled entities are left out, and so are the internet reference's when it is Off.
-Titles and row names are in English; a name you give an entity replaces its row name. If the card fails to load, monitoring is
+The card shows in your Home Assistant language, as the rest of IHM does; a name you give an entity replaces its row name. Generated YAML is in the server's language. If the card fails to load, monitoring is
 unaffected. Design: [docs/DASHBOARD_CARD.md](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/DASHBOARD_CARD.md).
 
 The reachable sensors are connectivity sensors, and HA colors any binary

@@ -3,7 +3,7 @@
 [![GitHub Release](https://img.shields.io/github/v/release/solentlabs/internet_health_monitor?include_prereleases)](https://github.com/solentlabs/internet_health_monitor/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-See where your internet slows down, from Home Assistant. Internet Health Monitor measures latency, jitter and packet loss to your router, the next two routers past it and an address past your ISP, so you can tell whether a problem starts at home, on your line or beyond. Works with any ISP.
+Monitor your internet connection's health from Home Assistant. Internet Health Monitor measures latency, jitter and packet loss to your router, the next two routers past it and an address past your ISP, so you can tell whether a problem starts at home, on your line or beyond. Works with any ISP.
 
 ## Features
 

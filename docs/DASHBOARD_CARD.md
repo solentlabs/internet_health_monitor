@@ -19,7 +19,7 @@ Cable Modem Monitor's card pattern, reusing the design, not the code
 
 ```text
 custom_components/internet_health_monitor/
-├── dashboard.py      # options schema and build_card_config(hass, options)
+├── dashboard.py      # options schema and build_card_config(hass, options, text)
 ├── services.py       # generate_dashboard_card action
 ├── services.yaml
 └── card/
@@ -69,6 +69,14 @@ Errors, raised as translated `ServiceValidationError`:
 A failed poll is not an error: the layout comes from the registry, and
 the entities show their own unavailable state.
 
+**Language.** Every title, row name, table heading and the Run speed
+test confirmation is a `common.card_*` string in `strings.json`, so it
+is translated like the rest of IHM. The card builds its layout in the
+viewer's language; the action, which has no viewer, in HA's. A name the
+user gave an entity replaces its row name. The table's `·` between a
+hop's number and its place, and the grade letters, are the same in
+every language.
+
 The bufferbloat gauges are HA gauge cards from 0 to 100 ms, banded at
 Waveform's grade bounds (REFERENCES.md § R3, Core `bufferbloat.py`).
 Waveform publishes no colors, only that "Anything worse than a B may
@@ -113,8 +121,10 @@ README's card section and the action's description point to them.
 
 - **Backend.** One read-only websocket command,
   `internet_health_monitor/card_config`, with optional `options`
-  validated by the shared schema. It returns `{"card": <dict>}`, or the
-  error code `card_unavailable` with the builder's message.
+  validated by the shared schema, and optional `language`, which must be
+  a language HA knows (it names a translation file). It returns
+  `{"card": <dict>}` built in that language, else HA's, or the error
+  code `card_unavailable` with the builder's message in that language.
 - **Registration.** `async_register_card` registers the command, serves
   `card/frontend/` at `/internet_health_monitor/card`, and loads
   `internet-health-card.js?v=<version>` with `add_extra_js_url` (storage
@@ -133,11 +143,30 @@ README's card section and the action's description point to them.
   registry after the module runs (seen by Cable Modem Monitor).
 - **Rendering.** Fetches `card_config`, builds the stack with
   `loadCardHelpers().createCardElement`, passes `hass` on every update.
-  Re-fetches when its config changes. Loading and errors show as a
-  message inside `ha-card`; after a failure it retries no sooner than
-  30 s. Nothing throws except `setConfig` on an invalid value.
+  Sends the viewer's language (`hass.language`) and re-fetches when its
+  config or that language changes. Loading and errors show as a
+  message inside `ha-card`, the load failure as `common.card_load_failed`;
+  after a failure it retries no sooner than 30 s. Nothing throws except
+  `setConfig` on an invalid value.
 - **Form.** `getConfigForm` lists every option with its default; HA
   renders it. `getStubConfig` returns `{}`, so defaults are the schema's.
+  Field labels are the action's field names
+  (`services.generate_dashboard_card.fields.<option>.name`) and the hop
+  layout's choices `selector.hop_layout`, the strings the action's form
+  shows, so both forms read the same in every language. `computeLabel`
+  reads a label with HA's `localize`, once the integration's `services`
+  translations are loaded (`hass.loadBackendTranslation`, REFERENCES.md
+  § R30). HA's card editor gives a dropdown's choices no translation
+  lookup, but it awaits `getConfigForm`, so the form loads the
+  `selector` translations first, through the `hass` of the page's
+  `home-assistant` element, and labels the choices with the `localize`
+  that load resolves with (R30). HA documents neither the page's `hass`
+  nor an awaited `getConfigForm`; a release that changes either leaves
+  the choices in English and nothing else
+  ([ARCHITECTURE_DECISIONS.md § ADR-018](ARCHITECTURE_DECISIONS.md#adr-018-card-form-choices-translated-through-undocumented-frontend-behavior)).
+  The card's English labels are the fallback wherever a lookup fails,
+  and a test keeps them equal to `strings.json`. The Add card picker's name
+  and description stay English: HA gives them no translation lookup.
 
 ## Verification
 
@@ -145,12 +174,34 @@ In the suite (`tests/components/test_dashboard.py`):
 
 - The layout for each option and monitoring combination, disabled
   entities left out, both errors.
+- The layout and an error in another language, through the websocket
+  command; a language HA does not know is refused.
 - The action's YAML is the builder's dict.
 - The websocket command: result, error, invalid options.
 - Registration with and without frontend and http; a registration error
   does not stop setup.
-- The form's fields and defaults match the schema.
+- The form's fields and defaults match the schema; its English labels,
+  choices and load-failure message match `strings.json`.
 
-By hand on the local HA (no JS test tooling, and the module holds no
-layout): the card appears in Add card, the form saves and redraws, and
-the card renders after a cold restart without a browser reload.
+The card's module (`tests/card/internet-health-card.test.mjs`), with
+Node's built-in test runner and no dependencies: the module runs against
+a stub of the page, `hass` and the element registry, with `localize`
+built from the real `translations/*.json`. `tests/components/test_card_frontend.py`
+runs it with the suite, so it gates CI, and fails below 95% of the
+module's lines covered, the HA layer's threshold. It covers:
+
+- Registration: the element is defined and listed in Add card once.
+- The form: labels and choices in the viewer's language from the
+  translation files, English when the page, its `hass` or a lookup is
+  missing or fails.
+- Rendering: the command is sent the options and the viewer's language;
+  a language change re-fetches; a config change re-fetches; an
+  unavailable card shows the command's message; another failure shows
+  `common.card_load_failed` in the viewer's language and waits 30 s
+  before retrying; `setConfig` refuses an invalid value.
+
+By hand on the local HA, what a stub cannot show: HA's editor awaiting
+`getConfigForm` and its `home-assistant` element (ADR-018), so the
+form's choices show in the user's language; the card in Add card; the
+form saving and redrawing; the card rendering after a cold restart
+without a browser reload.

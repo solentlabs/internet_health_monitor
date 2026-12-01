@@ -170,8 +170,21 @@ The integration's text is in `custom_components/internet_health_monitor/strings.
 (English) and `translations/` (German, Spanish, French, Brazilian
 Portuguese and Simplified Chinese, plus English). To add a language,
 copy `translations/en.json` to `translations/<code>.json` and translate
-the values, never the keys. A test fails if a translation's keys differ
-from `strings.json`'s.
+the values, never the keys or `{placeholders}`. `<code>` is Home
+Assistant's language code (`zh-Hans`, not `zh-CN`): Home Assistant
+loads no other file name. Tests fail if a file is named for another
+code, or if a translation's keys or placeholders differ from
+`strings.json`'s.
+
+When you change English in `strings.json`, a test fails and lists each
+string added, changed or removed since the languages were last
+translated. Edit each language's string only as far as the English
+changed, keeping its wording: corrections from speakers of the language
+live there, and a fresh translation would overwrite them. Then run
+`make translations-refresh`, which checks every language and records
+the new English in `tests/components/translations_source.json`. Commit
+that file with the translations. An English edit that needs no
+translation change, such as punctuation, still needs the refresh.
 
 ## Code of conduct
 

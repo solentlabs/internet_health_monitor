@@ -81,7 +81,8 @@ scheduling. It contains no measurement logic.
 | `diagnostics.py` | HA diagnostics download: options, poll state, the core's result, detection state, usage totals, speed test state and recent logs, redacted (§ Diagnostics). |
 | `log_buffer.py` | `LogBuffer`: the newest 200 records from IHM's and Core's loggers, in memory, for the download. |
 | `redact.py` | What the download leaves out (§ Diagnostics). |
-| `strings.json`, `translations/`, `icons.json` | Every form label, entity name, error message and icon; no names or icons in code. |
+| `strings.json`, `translations/`, `icons.json` | Every form label, entity name, error message, notification, dashboard card text and icon; no names or icons in code. |
+| `common_text.py` | `async_text`: `strings.json` text in one language, for the text HA does not translate itself (the speed test notification, the dashboard card). |
 | `quality_scale.yaml` | Self-assessment against HA's quality scale; .github/README.md § Quality Scale renders it. |
 
 ## One Poll
@@ -170,8 +171,12 @@ attach, and HA's system log holds only warnings and errors.
 
 - **Logs:** `log_buffer.py` keeps the newest 200 records from the
   integration's and Core's loggers in memory from HA start, at whatever
-  level HA's logger settings allow (INFO by default; everything with
-  debug logging on). IHM never changes a logger's level.
+  level HA's logger settings allow. At HA start IHM sets each of its two
+  loggers to INFO unless it already has a level, so the download carries
+  history even when HA's default level is WARNING; a level the user sets
+  in `logger:` or turns on with debug logging wins. INFO lines go to
+  HA's log too: a few at setup, then one per gateway or route change or
+  skipped automatic test.
 - **Redacted** (HA asks that location and personal data stay out,
   [REFERENCES.md § R24](REFERENCES.md#r24-addresses-that-place-no-one)):
   hop hostnames, by key; and every public address, wherever it appears,

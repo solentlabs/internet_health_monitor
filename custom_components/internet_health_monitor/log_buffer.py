@@ -25,7 +25,7 @@ DATA_LOG_BUFFER: HassKey[LogBuffer] = HassKey(f"{DOMAIN}_log_buffer")
 
 
 class LogBuffer(logging.Handler):
-    """The newest MAX_RECORDS records IHM's loggers emit, at whatever level HA's logger settings allow."""
+    """The newest MAX_RECORDS records IHM's loggers emit, at the loggers' level (ARCHITECTURE.md § Diagnostics)."""
 
     def __init__(self) -> None:
         """Start empty; the message keeps its traceback, if any."""
@@ -54,10 +54,12 @@ class LogBuffer(logging.Handler):
 
 
 def async_setup_log_buffer(hass: HomeAssistant) -> None:
-    """Capture IHM's records from now on; one buffer per logger, replacing any from an earlier HA instance."""
+    """Capture IHM's records from now on, at INFO unless a level is set; one buffer per logger."""
     buffer = LogBuffer()
     for name in LOGGERS:
         logger = logging.getLogger(name)
+        if logger.level == logging.NOTSET:  # HA's `logger:` and debug logging set a level; theirs wins
+            logger.setLevel(logging.INFO)
         for old in [handler for handler in logger.handlers if isinstance(handler, LogBuffer)]:
             logger.removeHandler(old)
         logger.addHandler(buffer)
