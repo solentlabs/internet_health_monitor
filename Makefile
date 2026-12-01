@@ -1,4 +1,4 @@
-.PHONY: help pyright markdownlint spell-check hassfest setup-current test-current test-all test-windows coverage-gates test test-quick clean lint lint-fix type-check format format-check check setup
+.PHONY: help deps-check pyright markdownlint spell-check hassfest setup-current test-current test-all test-windows coverage-gates test test-quick clean lint lint-fix type-check format format-check check setup
 
 # Default target - show help
 help:
@@ -15,6 +15,7 @@ help:
 	@echo "  make test-windows - Run Core once on the Windows host's Python (WSL)"
 	@echo "  make test-quick  - Quick test run (no coverage)"
 	@echo "  make translations-refresh - Record the English the languages now match"
+	@echo "  make deps-check  - List declared versions behind their latest release"
 	@echo "  make clean       - Remove test artifacts and cache files"
 	@echo ""
 	@echo "Code Quality:"
@@ -68,6 +69,10 @@ test-all: test test-current
 # Quick test (no coverage)
 test-quick:
 	@.venv/bin/pytest -x -q
+
+# Declared versions behind their latest release (the ha-safe-deps-bump skill); network, never a gate
+deps-check:
+	@.venv/bin/python scripts/check_owned_deps.py
 
 # After updating every language for an English change: check them, then record the English as translated
 translations-refresh:

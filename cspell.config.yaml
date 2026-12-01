@@ -137,6 +137,7 @@ words:
   - containerenv
   - ctypes
   - dataclasses
+  - devrelease
   - docstrings
   - EOFCONFIG
   - geolocation

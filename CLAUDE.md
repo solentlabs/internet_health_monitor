@@ -30,6 +30,7 @@ Cable Modem Monitor (`docs/ARCHITECTURE_DECISIONS.md` § ADR-002).
 | Marketplace listing: short, users only (`hacs.json` `render_readme`) | `README.md` |
 | Core package: command line, library use | `packages/internet_health_monitor_core/README.md` |
 | Releasing: versions, the release workflow | `docs/RELEASING.md` |
+| Dependency updates within HA's constraints (`make deps-check`) | `.claude/skills/ha-safe-deps-bump/SKILL.md` |
 
 ## Core Principles
 
