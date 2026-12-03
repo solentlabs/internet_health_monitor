@@ -3,6 +3,7 @@
 <!-- Versions & Install -->
 [![GitHub Release](https://img.shields.io/github/v/release/solentlabs/internet_health_monitor?include_prereleases)](https://github.com/solentlabs/internet_health_monitor/releases)
 [![Core](https://img.shields.io/pypi/v/solentlabs-internet-health-monitor-core?label=core)](https://pypi.org/project/solentlabs-internet-health-monitor-core/)
+[![HA analytics installs](https://img.shields.io/badge/dynamic/json?color=41BDF5&logo=home-assistant&label=HA%20analytics&suffix=%20installs&cacheSeconds=15600&url=https://analytics.home-assistant.io/custom_integrations.json&query=$.internet_health_monitor.total)](https://analytics.home-assistant.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 <!-- Build Status -->
@@ -14,14 +15,14 @@
 
 A **Solent Labs** Home Assistant integration that monitors your internet connection's health: latency, jitter and packet loss at your gateway, your ISP's first routers and an address past your ISP, so you can see where a slowdown starts.
 
+> **⭐ If you find this integration useful, please [star it on GitHub](https://github.com/solentlabs/internet_health_monitor)!**
+> It helps others find the project.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/solentlabs/internet_health_monitor/main/images/dashboard-screenshot-dark.png">
   <img src="https://raw.githubusercontent.com/solentlabs/internet_health_monitor/main/images/dashboard-screenshot.png" alt="Internet Health dashboard card" width="700">
 </picture>
 
-> **⭐ If you find this integration useful, please star this repo!**
-> It helps others find the project.
->
 > **🤖 AI-Assisted Development**: This project uses AI-assisted development (Claude) to accelerate implementation while maintaining human oversight for architecture and community decisions.
 
 ## Features

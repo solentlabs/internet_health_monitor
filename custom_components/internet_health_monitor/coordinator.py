@@ -19,6 +19,7 @@ from homeassistant.helpers.event import async_call_later, async_track_point_in_u
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
+from homeassistant.util.ssl import SSL_ALPN_HTTP11, SSLCipherList, client_context
 
 from solentlabs.internet_health_monitor_core.data_plan import automatic_limit, every_days
 from solentlabs.internet_health_monitor_core.network_diagnostics import NetworkDiagnostics, NetworkDiagnosticsResult
@@ -397,9 +398,13 @@ class SpeedTestCoordinator(DataUpdateCoordinator[SpeedTestResult | None]):
 
     @override
     async def _async_update_data(self) -> SpeedTestResult | None:
-        """Run the test with HA's shared web session (inject-websession)."""
+        """Run the test with HA's shared web session (inject-websession); probes verify servers as it does."""
         try:
-            return await run_speed_test(self.backend, async_get_clientsession(self.hass), self._limit)
+            # The probes' own session verifies servers with the context the shared one uses (ADR-019).
+            probe_ssl = client_context(SSLCipherList.PYTHON_DEFAULT, SSL_ALPN_HTTP11)
+            return await run_speed_test(
+                self.backend, async_get_clientsession(self.hass), self._limit, probe_ssl=probe_ssl
+            )
         except SpeedTestError as err:
             # The data a failed test moved still counts against the user's cap.
             self.usage.add_speed_test_data(err.downloaded_mb, err.uploaded_mb)

@@ -1,4 +1,4 @@
-.PHONY: help pyright markdownlint spell-check hassfest setup-current test-current test-all test-windows coverage-gates test test-quick clean lint lint-fix type-check format format-check check setup
+.PHONY: help deps-check pyright markdownlint spell-check hassfest setup-current test-current test-all test-windows coverage-gates test test-quick clean lint lint-fix type-check format format-check check setup
 
 # Default target - show help
 help:
@@ -15,6 +15,7 @@ help:
 	@echo "  make test-windows - Run Core once on the Windows host's Python (WSL)"
 	@echo "  make test-quick  - Quick test run (no coverage)"
 	@echo "  make translations-refresh - Record the English the languages now match"
+	@echo "  make deps-check  - List declared versions behind their latest release"
 	@echo "  make clean       - Remove test artifacts and cache files"
 	@echo ""
 	@echo "Code Quality:"
@@ -69,6 +70,10 @@ test-all: test test-current
 test-quick:
 	@.venv/bin/pytest -x -q
 
+# Declared versions behind their latest release (the ha-safe-deps-bump skill); network, never a gate
+deps-check:
+	@.venv/bin/python scripts/check_owned_deps.py
+
 # After updating every language for an English change: check them, then record the English as translated
 translations-refresh:
 	@.venv/bin/pytest -q --no-cov tests/components/test_translations.py -k "not translated_from"
@@ -119,7 +124,7 @@ format-check:
 # Markdown, as VS Code's markdownlint extension runs it (.markdownlint.jsonc). Same as CI.
 markdownlint:
 	@echo "Running markdownlint..."
-	@git ls-files '*.md' | xargs npx --yes markdownlint-cli2@0.24.1
+	@git ls-files '*.md' | xargs npx --yes markdownlint-cli2@0.24.2
 
 spell-check:
 	@npx --yes cspell@10 --config cspell.config.yaml --gitignore --dot --no-progress "**/*.{py,md,yaml,yml,json,toml,sh,txt}"

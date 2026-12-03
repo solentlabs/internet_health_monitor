@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1b1] - 2026-12-03
+
+### Fixed
+
+- DNS latency no longer counts time Home Assistant spends on other
+  work. A busy moment could read as a DNS lookup of up to a second
+  while the pings in the same poll were normal.
+- Speed test latency with Cloudflare or LibreSpeed no longer counts
+  time Home Assistant spends moving the test's own data. Loaded
+  latency, and the bufferbloat grade built on it, could read high.
+
 ## [0.3.0] - 2026-12-01
 
 ### Changed

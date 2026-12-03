@@ -18,6 +18,7 @@ from homeassistant.core import Context, HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.util import dt as dt_util
+from homeassistant.util.ssl import SSL_ALPN_HTTP11, SSLCipherList, client_context
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.internet_health_monitor.config_flow import DEFAULTS
@@ -175,6 +176,8 @@ async def test_press_runs_and_fills_sensors(
     await _press(hass, entry)
     assert speed_test.call_args.args[0] == "cloudflare"
     assert speed_test.call_args.args[2] == DataLimit(250, 250)
+    # The very context HA's shared session verifies servers with (helpers/aiohttp_client.py _async_get_connector).
+    assert speed_test.call_args.kwargs["probe_ssl"] is client_context(SSLCipherList.PYTHON_DEFAULT, SSL_ALPN_HTTP11)
     assert _state(hass, entry, key) == expected
     attrs = hass.states.get(entity_id(hass, "sensor", entry, key) or "")
     assert attrs is not None
@@ -240,7 +243,7 @@ async def test_second_press_while_running_is_ignored(
     entry = await setup_entry(**CLOUDFLARE, **{CONF_SPEED_TEST_DAILY_LIMIT: 2})
     release = asyncio.Event()
 
-    async def slow(*_args: Any) -> SpeedTestResult:
+    async def slow(*_args: Any, **_kwargs: Any) -> SpeedTestResult:
         await release.wait()
         return RESULT
 

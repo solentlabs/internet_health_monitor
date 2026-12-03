@@ -1,7 +1,9 @@
 """The measuring engine shared by HTTP backends (docs/SPEED_TEST_BACKENDS.md § How IHM Measures).
 
 A backend describes its server as an `HttpServer` (where to download, upload
-and probe); `measure` does the rest, the same way for every provider.
+and probe); `measure` does the rest, the same way for every provider. Probes
+run on their own thread, loop and session, so moving the test's data never
+delays a latency reading (docs/ARCHITECTURE_DECISIONS.md § ADR-019).
 """
 
 from __future__ import annotations
@@ -9,7 +11,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import ssl
 import statistics
+import threading
 import time
 from collections.abc import AsyncIterator, Callable, Coroutine
 from dataclasses import dataclass, field
@@ -94,16 +98,88 @@ async def probe(session: aiohttp.ClientSession, server: HttpServer) -> float:
         return max(0.0, elapsed_ms - server.server_time_ms(resp))
 
 
-async def _idle_latency(session: aiohttp.ClientSession, server: HttpServer) -> float | None:
+class _ProbeThread:
+    """A thread with its own event loop and HTTP session, where every probe is started and timed (ADR-019).
+
+    The session verifies servers with *probe_ssl*, the host session's SSL context, or aiohttp's default if None.
+    """
+
+    def __init__(self, probe_ssl: ssl.SSLContext | None = None) -> None:
+        self._ssl = probe_ssl
+        self._loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(target=self._loop.run_forever, name="ihm-speed-test-probes", daemon=True)
+        self._session: aiohttp.ClientSession | None = None
+
+    async def __aenter__(self) -> _ProbeThread:
+        """Start the thread and open its session."""
+        self._thread.start()
+        self._session = await self._call(self._open())
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        """Close the session and the loop's executor, waiting for both, then stop the thread."""
+        try:
+            if self._session is not None:
+                await self._call(self._session.close())
+            await self._call(self._loop.shutdown_default_executor())
+        finally:
+            await self._stop()
+
+    async def _open(self) -> aiohttp.ClientSession:
+        """A session bound to the probe thread's loop, verifying servers with the host's SSL context."""
+        return aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=self._ssl if self._ssl is not None else True))
+
+    async def _stop(self) -> None:
+        """Stop the loop and wait for the thread, off the caller's loop."""
+        self._loop.call_soon_threadsafe(self._loop.stop)
+        await asyncio.to_thread(self._thread.join)
+        self._loop.close()
+
+    async def _call[T](self, work: Coroutine[Any, Any, T]) -> T:
+        """Run work on the probe thread's loop and wait for its result."""
+        return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(work, self._loop))
+
+    @property
+    def session(self) -> aiohttp.ClientSession:
+        """The probe session; only usable on the probe thread."""
+        assert self._session is not None
+        return self._session
+
+    async def warm_up(self, server: HttpServer) -> None:
+        """Open the probe connections with one probe each, in parallel (not counted)."""
+
+        async def opening() -> None:
+            await asyncio.gather(*(probe(self.session, server) for _ in range(PROBE_CONNECTIONS)))
+
+        await self._call(opening())
+
+    @contextlib.asynccontextmanager
+    async def probing(self, server: HttpServer, samples: list[float]) -> AsyncIterator[None]:
+        """Probe on the thread for as long as the block runs, adding each reading to samples."""
+        stop = asyncio.Event()  # waited on and set only on the probe thread's loop
+
+        async def run() -> None:
+            prober = asyncio.create_task(_probe_loop(self.session, server, samples))
+            try:
+                await stop.wait()
+            finally:
+                prober.cancel()
+                await asyncio.gather(prober, return_exceptions=True)
+
+        done = asyncio.run_coroutine_threadsafe(run(), self._loop)
+        try:
+            yield
+        finally:
+            self._loop.call_soon_threadsafe(stop.set)
+            await asyncio.wrap_future(done)
+
+
+async def _idle_latency(probes: _ProbeThread, server: HttpServer) -> float | None:
     """Mean of probes over the idle window, after a warm-up probe per connection (not counted)."""
-    await asyncio.gather(*(probe(session, server) for _ in range(PROBE_CONNECTIONS)))
+    await probes.warm_up(server)
     samples: list[float] = []
-    prober = asyncio.create_task(_probe_loop(session, server, samples))
-    try:
+    async with probes.probing(server, samples):
         await asyncio.sleep(timing.SPEED_TEST_IDLE_S)
-    finally:
-        prober.cancel()
-        await asyncio.gather(prober, return_exceptions=True)
     return statistics.fmean(samples) if samples else None
 
 
@@ -197,26 +273,26 @@ class _Direction:
 
 
 async def _direction(
-    session: aiohttp.ClientSession, server: HttpServer, stream: StreamFn, counter: _Counter
+    session: aiohttp.ClientSession, probes: _ProbeThread, server: HttpServer, stream: StreamFn, counter: _Counter
 ) -> _Direction:
-    """Load one direction until its window or data limit ends it."""
+    """Load one direction on session until its window or data limit ends it, probing on the probe thread."""
     start = time.perf_counter()  # durations: the loop's clock ticks every 15.6 ms on Windows
     samples: list[float] = []
     tasks = [asyncio.create_task(stream(session, server, i, counter)) for i in range(STREAMS)]
-    prober = asyncio.create_task(_probe_loop(session, server, samples))
     try:
-        await _run_until(tasks, counter, timing.SPEED_TEST_WARMUP_S)
-        warm_bytes, warm_time, warm_samples = counter.total, time.perf_counter(), len(samples)
-        remaining = timing.SPEED_TEST_DIRECTION_S - timing.SPEED_TEST_WARMUP_S
-        await _run_until(tasks, counter, remaining)
-        measured, seconds = counter.total - warm_bytes, time.perf_counter() - warm_time
-        loaded_s = time.perf_counter() - start
-        if measured <= 0:  # limit reached during warm-up: use the whole run, over the time it took
-            measured, seconds = counter.total, loaded_s
+        async with probes.probing(server, samples):
+            await _run_until(tasks, counter, timing.SPEED_TEST_WARMUP_S)
+            warm_bytes, warm_time, warm_samples = counter.total, time.perf_counter(), len(samples)
+            remaining = timing.SPEED_TEST_DIRECTION_S - timing.SPEED_TEST_WARMUP_S
+            await _run_until(tasks, counter, remaining)
+            measured, seconds = counter.total - warm_bytes, time.perf_counter() - warm_time
+            loaded_s = time.perf_counter() - start
+            if measured <= 0:  # limit reached during warm-up: use the whole run, over the time it took
+                measured, seconds = counter.total, loaded_s
     finally:
-        for task in [*tasks, prober]:
+        for task in tasks:
             task.cancel()
-        await asyncio.gather(*tasks, prober, return_exceptions=True)
+        await asyncio.gather(*tasks, return_exceptions=True)
     if measured <= 0:
         raise SpeedTestError(f"{server.name} sent or accepted no data")
     loaded = samples[warm_samples:] or samples
@@ -242,15 +318,24 @@ def _round(value: float | None) -> float | None:
 
 
 async def measure(
-    session: aiohttp.ClientSession, backend: BackendName, server: HttpServer, limit: DataLimit, transfer: Transfer
+    session: aiohttp.ClientSession,
+    backend: BackendName,
+    server: HttpServer,
+    limit: DataLimit,
+    transfer: Transfer,
+    probe_ssl: ssl.SSLContext | None = None,
 ) -> SpeedTestResult:
-    """Idle latency, then download, then upload, against one server; each direction within its *limit*."""
+    """Idle latency, then download, then upload, against one server; each direction within its *limit*.
+
+    The load runs on *session*; probes run on their own, verifying servers with *probe_ssl* (ADR-019).
+    """
     started = now()
-    idle = await _idle_latency(session, server)
     down = _Counter(limit.download_mb * 1_000_000, transfer, "downloaded")
     up = _Counter(limit.upload_mb * 1_000_000, transfer, "uploaded")
-    download = await _direction(session, server, _download_stream, down)
-    upload = await _direction(session, server, _upload_stream, up)
+    async with _ProbeThread(probe_ssl) as probes:
+        idle = await _idle_latency(probes, server)
+        download = await _direction(session, probes, server, _download_stream, down)
+        upload = await _direction(session, probes, server, _upload_stream, up)
     return SpeedTestResult(
         backend=backend,
         server=server.name,

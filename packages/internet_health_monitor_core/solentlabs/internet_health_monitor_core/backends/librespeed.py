@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import ssl
 from typing import Any, Literal
 
 import aiohttp
@@ -80,6 +81,12 @@ class LibreSpeedBackend:
             raise SpeedTestError("no LibreSpeed server answered")
         return min(answered, key=lambda pair: pair[0])[1]
 
-    async def run(self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer) -> SpeedTestResult:
+    async def run(
+        self,
+        session: aiohttp.ClientSession,
+        limit: DataLimit,
+        transfer: Transfer,
+        probe_ssl: ssl.SSLContext | None = None,
+    ) -> SpeedTestResult:
         """Run one test."""
-        return await measure(session, self.name, await self._fastest(session), limit, transfer)
+        return await measure(session, self.name, await self._fastest(session), limit, transfer, probe_ssl)

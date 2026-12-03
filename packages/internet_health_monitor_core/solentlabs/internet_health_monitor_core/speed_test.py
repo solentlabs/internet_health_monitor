@@ -7,6 +7,7 @@ so this module imports none of them.
 
 from __future__ import annotations
 
+import ssl
 import time
 from dataclasses import asdict, dataclass
 from importlib.metadata import PackageNotFoundError, version
@@ -141,8 +142,18 @@ class SpeedTestBackend(Protocol):
         """The backend's key in BACKEND_NAMES."""
         ...
 
-    async def run(self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer) -> SpeedTestResult:
-        """Run one test; each direction stops at its *limit*; add every byte moved to *transfer* as it moves."""
+    async def run(
+        self,
+        session: aiohttp.ClientSession,
+        limit: DataLimit,
+        transfer: Transfer,
+        probe_ssl: ssl.SSLContext | None = None,
+    ) -> SpeedTestResult:
+        """Run one test; each direction stops at its *limit*; add every byte moved to *transfer* as it moves.
+
+        Latency probes run on their own session (ADR-019), which verifies servers with *probe_ssl*: the host's
+        session's SSL context, or None for aiohttp's default.
+        """
         ...
 
 

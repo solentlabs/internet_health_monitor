@@ -5,6 +5,10 @@ Before opening:
 - New features, sensors, outside services or architecture changes, and any change
   to Core (packages/internet_health_monitor_core/): link a Discussion first.
 
+Leave the base as `main`. The maintainer moves the PR to the open release
+branch; until then a failing "Require a release branch" step in Changelog
+Check is expected and needs no fix.
+
 PRs without a prior Discussion may be closed in favor of starting one.
 See CONTRIBUTING.md § Before you file. Reviews happen on weekends, about two
 weeks each, one active PR per contributor (SUPPORT.md).

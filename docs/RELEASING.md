@@ -30,12 +30,34 @@ One version, in four places that must agree:
 CHANGELOG.md has a heading `## [X.Y.Z] - YYYY-MM-DD` for it. A version
 with a letter (`0.2.0b1`, PEP 440) becomes a GitHub pre-release.
 
+## Release Branches
+
+Every merge into `main` is a tagged release. The next version collects
+on one branch, `release/vX.Y.Z` (a beta: `release/vX.Y.ZbN`), cut from
+`origin/main`, and reaches `main` as one pull request, merged with a
+merge commit and tagged. The pattern is Cable Modem Monitor's.
+
+- **Cut from `origin/main`**, never the local `main`: pull requests merge
+  on GitHub, and `git fetch` moves only the remote-tracking ref.
+- **Changes land on the open release branch**, as commits or as pull
+  requests into it. Tests, hassfest, CodeQL and HACS validation run on
+  its pushes and on pull requests into it.
+- **Contributor pull requests** open against `main`; the developer moves
+  each to the open release branch (`gh api
+  repos/solentlabs/internet_health_monitor/pulls/<n> -X PATCH -f
+  base=release/vX.Y.Z`), which re-runs its checks. Until then
+  `changelog-check.yml`'s "Require a release branch" step fails: a pull
+  request into `main` passes it only from a `release/vX.Y.Z[bN]` branch
+  of this repository.
+- **A branch behind `origin/main`** is rebased onto it, not
+  cherry-picked.
+
 ## To Release
 
 `main` takes changes only through a pull request (its rulesets), so a
-release is a pull request, a merge, then a tag. The developer stages
-and approves; Claude carries it from commit to published
-release and stops at the first failure.
+release is the release branch's pull request, a merge, then a tag. The
+developer stages and approves; Claude carries it from commit to
+published release and stops at the first failure.
 
 **Prepare** (Claude, then the developer):
 
@@ -51,8 +73,8 @@ release and stops at the first failure.
 
 **Ship** (Claude):
 
-1. Pull `main`, create a `release/X.Y.Z` branch, commit exactly what is
-   staged, push the branch and open a pull request.
+1. On the open release branch, commit exactly what is staged, push the
+   branch and open its pull request into `main`, or update the open one.
 2. When every check passes, merge it with a merge commit (the admin
    bypass stands in for the approving review) and delete the branch on
    GitHub and locally (`gh pr merge --merge --admin --delete-branch`).
@@ -140,7 +162,7 @@ and an entry for code changed into `main` (`changelog-check.yml`,
 a personal email (`check-commit-email.yml`; it names the commit, never the
 address), HACS validation (`validate.yaml`), the devcontainer build
 (`devcontainer.yml`), and CodeQL (`codeql.yml`: Python and the card's
-JavaScript, on pushes and PRs to `main` and weekly; a workflow rather
+JavaScript, on pushes and PRs to `main` and release branches, and weekly; a workflow rather
 than GitHub's default setup, so `main`'s ruleset can require it). Set up
 once on GitHub:
 

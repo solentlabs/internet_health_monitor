@@ -2,9 +2,11 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/*"]
   pull_request:
-    branches: [main]
+    branches: [main, "release/*"]
+    # "edited" covers a base-branch retarget onto a release branch.
+    types: [opened, edited, synchronize, reopened]
   workflow_call: # release.yml runs it on the tagged commit before building
 
 jobs:
@@ -36,18 +38,20 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Cache pip dependencies
-        uses: actions/cache@v4
+      # uv, as make setup installs: the same resolver locally and in CI, and its cache
+      # holds built wheels, so a run installs rather than resolves and downloads.
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
         with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-ha-${{ matrix.ha }}-pip-${{ hashFiles('requirements-dev.txt', 'ha-minimum.txt') }}
-          restore-keys: |
-            ${{ runner.os }}-ha-${{ matrix.ha }}-pip-
+          enable-cache: true
+          cache-suffix: ha-${{ matrix.ha }}
+          cache-dependency-glob: |
+            requirements-dev.txt
+            ha-minimum.txt
+            packages/internet_health_monitor_core/pyproject.toml
 
       - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt ${{ matrix.constraints }}
+        run: uv pip install --system -r requirements-dev.txt ${{ matrix.constraints }}
 
       - name: Run linting
         run: |
@@ -61,7 +65,7 @@ jobs:
         run: npx --yes pyright@1.1.414 --pythonpath "$(which python)"
 
       - name: Run markdownlint (as VS Code runs it, .markdownlint.jsonc; same as make markdownlint)
-        run: git ls-files '*.md' | xargs npx --yes markdownlint-cli2@0.24.1
+        run: git ls-files '*.md' | xargs npx --yes markdownlint-cli2@0.24.2
 
       - name: Run tests
         run: pytest --cov-report=xml
@@ -72,7 +76,7 @@ jobs:
           coverage report --include="*/solentlabs/internet_health_monitor_core/*" --fail-under=90
 
       - name: Upload coverage
-        uses: codecov/codecov-action@v4
+        uses: codecov/codecov-action@v7
         if: matrix.ha == 'minimum'
         with:
           files: ./coverage.xml
@@ -97,10 +101,14 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: packages/internet_health_monitor_core/pyproject.toml
+
       - name: Install Core and test tools
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e packages/internet_health_monitor_core pytest pytest-asyncio pytest-cov pytest-socket
+        run: uv pip install --system -e packages/internet_health_monitor_core pytest pytest-asyncio pytest-cov pytest-socket cryptography
 
       - name: Run Core tests
         run: pytest packages/internet_health_monitor_core/tests --no-cov -p no:cacheprovider

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import socket
 import struct
+import threading
+import time
 
 import pytest
 
@@ -37,6 +40,9 @@ RCODE_CASES = [
 ]
 # fmt: on
 
+# How long the event loop stays busy while a reply waits (ADR-019)
+BUSY_LOOP_S = 0.3
+
 
 def test_build_query() -> None:
     """Header asks one recursive question; the name is length-prefixed labels; type A, class IN."""
@@ -52,27 +58,34 @@ def test_parse_rcode(description: str, data: bytes, expected: int | None) -> Non
 
 
 class _FakeDnsServer(asyncio.DatagramProtocol):
-    """In-process DNS server on 127.0.0.1 answering with a fixed RCODE."""
+    """In-process DNS server on 127.0.0.1 answering with a fixed RCODE, optionally after a stray reply."""
 
-    def __init__(self, rcode: int | None) -> None:
+    def __init__(self, rcode: int | None, stray_first: bool) -> None:
         self.rcode = rcode
+        self.stray_first = stray_first
         self.transport: asyncio.DatagramTransport | None = None
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
         self.transport = transport  # type: ignore[assignment]
 
     def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
+        query_id = struct.unpack("!H", data[:2])[0]
+        if self.stray_first and self.transport:
+            self.transport.sendto(_reply(query_id ^ 0xFFFF, RCODE_NXDOMAIN), addr)
         if self.rcode is not None and self.transport:
-            self.transport.sendto(_reply(struct.unpack("!H", data[:2])[0], self.rcode), addr)
+            self.transport.sendto(_reply(query_id, self.rcode), addr)
 
 
-# Server behavior -> measured? (NOERROR and NXDOMAIN both mean resolution finished)
+# Server behavior -> measured? (NOERROR and NXDOMAIN both mean resolution finished;
+# a reply carrying another query's id is skipped)
 # fmt: off
 EXCHANGE_CASES = [
-    ("nxdomain answered", RCODE_NXDOMAIN, True),
-    ("noerror answered",  RCODE_NOERROR,  True),
-    ("servfail",          2,              False),
-    ("no answer",         None,           False),
+    ("nxdomain answered",        RCODE_NXDOMAIN, False, True),
+    ("noerror answered",         RCODE_NOERROR,  False, True),
+    ("servfail",                 2,              False, False),
+    ("no answer",                None,           False, False),
+    ("stray reply, then answer", RCODE_NXDOMAIN, True,  True),
+    ("stray reply only",         None,           True,  False),
 ]
 # fmt: on
 
@@ -80,11 +93,15 @@ EXCHANGE_CASES = [
 # Loopback only: an in-process server on 127.0.0.1. The fixture, not the enable_socket marker: it
 # runs after every plugin's setup hook, so HA's socket block cannot follow it.
 @pytest.mark.usefixtures("socket_enabled")
-@pytest.mark.parametrize(("description", "rcode", "measured"), EXCHANGE_CASES, ids=[c[0] for c in EXCHANGE_CASES])
-async def test_query_time_ms(description: str, rcode: int | None, measured: bool) -> None:
+@pytest.mark.parametrize(
+    ("description", "rcode", "stray_first", "measured"), EXCHANGE_CASES, ids=[c[0] for c in EXCHANGE_CASES]
+)
+async def test_query_time_ms(description: str, rcode: int | None, stray_first: bool, measured: bool) -> None:
     """A finished resolution gives a time; failure or silence gives None."""
     loop = asyncio.get_running_loop()
-    transport, _ = await loop.create_datagram_endpoint(lambda: _FakeDnsServer(rcode), local_addr=("127.0.0.1", 0))
+    transport, _ = await loop.create_datagram_endpoint(
+        lambda: _FakeDnsServer(rcode, stray_first), local_addr=("127.0.0.1", 0)
+    )
     port = transport.get_extra_info("sockname")[1]
     try:
         result = await query_time_ms("127.0.0.1", timeout_s=0.3, port=port)
@@ -93,6 +110,34 @@ async def test_query_time_ms(description: str, rcode: int | None, measured: bool
     assert (result is not None) is measured
     if measured:
         assert result is not None and 0 <= result < 300
+
+
+def _answer_when_told(server: socket.socket, rcode: int, received: threading.Event, send: threading.Event) -> None:
+    """Take one query, signal it arrived, and answer once told to, all off the event loop."""
+    data, addr = server.recvfrom(512)
+    received.set()
+    send.wait(2)
+    server.sendto(_reply(struct.unpack("!H", data[:2])[0], rcode), addr)
+
+
+# Loopback only, as above; the server runs on its own thread so it answers while the loop is busy.
+@pytest.mark.usefixtures("socket_enabled")
+async def test_query_time_ms_excludes_busy_loop() -> None:
+    """A reply that arrives while the event loop is busy is timed at its arrival (ADR-019)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as server:
+        server.bind(("127.0.0.1", 0))
+        server.settimeout(2)
+        received, send = threading.Event(), threading.Event()
+        thread = threading.Thread(target=_answer_when_told, args=(server, RCODE_NXDOMAIN, received, send))
+        thread.start()
+        task = asyncio.create_task(query_time_ms("127.0.0.1", timeout_s=2, port=server.getsockname()[1]))
+        while not received.is_set():
+            await asyncio.sleep(0.001)
+        send.set()
+        time.sleep(BUSY_LOOP_S)  # the loop does other work while the reply arrives
+        result = await task
+        thread.join()
+    assert result is not None and result < BUSY_LOOP_S * 1000 / 2
 
 
 def txt_reply(query: bytes, rcode: int, texts: list[list[str]]) -> bytes:

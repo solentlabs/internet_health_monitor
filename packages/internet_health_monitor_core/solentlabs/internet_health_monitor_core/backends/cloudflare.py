@@ -6,6 +6,7 @@ Results are never posted to Cloudflare's `__results` endpoint.
 from __future__ import annotations
 
 import re
+import ssl
 from typing import Literal
 
 import aiohttp
@@ -38,7 +39,13 @@ class CloudflareBackend:
         """Use *base_url* (tests point it at an in-process server)."""
         self._base = base_url
 
-    async def run(self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer) -> SpeedTestResult:
+    async def run(
+        self,
+        session: aiohttp.ClientSession,
+        limit: DataLimit,
+        transfer: Transfer,
+        probe_ssl: ssl.SSLContext | None = None,
+    ) -> SpeedTestResult:
         """Run one test."""
         server = HttpServer(
             name="speed.cloudflare.com",
@@ -47,4 +54,4 @@ class CloudflareBackend:
             probe_url=lambda: f"{self._base}/__down?bytes=0",
             server_time_ms=server_time_ms,
         )
-        return await measure(session, self.name, server, limit, transfer)
+        return await measure(session, self.name, server, limit, transfer, probe_ssl)

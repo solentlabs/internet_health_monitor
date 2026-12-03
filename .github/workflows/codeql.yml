@@ -7,9 +7,9 @@ name: "CodeQL Security Scanning"
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "release/*"]
   pull_request:
-    branches: ["main"]
+    branches: ["main", "release/*"]
   schedule:
     # Every Monday at 9:00 UTC, so new queries run against unchanged code too.
     - cron: "0 9 * * 1"

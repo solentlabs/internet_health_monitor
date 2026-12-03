@@ -110,7 +110,8 @@ scheduling. It contains no measurement logic.
    [REFERENCES.md § R14](REFERENCES.md#r14-dns-message-format)), sent to the
    configured server for a random name (`_ihm-<random>.cloudflare.com`),
    so no cache can answer; latency is the time to its reply, NOERROR or
-   NXDOMAIN, measured in-process. Same on every OS, no `dig` needed. Each target gets `ping_count` single pings (`ping -c 1`), run one
+   NXDOMAIN, measured on a worker thread so time the event loop spends
+   elsewhere is not counted (ADR-019). Same on every OS, no `dig` needed. Each target gets `ping_count` single pings (`ping -c 1`), run one
    after another.
 5. Latency is the round-trip time `ping` itself reports, read from its
    min/avg/max summary line in both iputils and BusyBox formats. It is

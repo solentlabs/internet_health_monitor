@@ -1,9 +1,11 @@
-"""DNS latency probe: one UDP query to a chosen server, timed in-process.
+"""DNS latency probe: one UDP query to a chosen server, timed on a worker thread.
 
 Message format per RFC 1035 § 4.1 (docs/REFERENCES.md § R14). The name is
 random, so no cache can answer and the server resolves it each time; the
-expected answer is NXDOMAIN. Standard library only, so it behaves the same
-on every OS.
+expected answer is NXDOMAIN. The exchange runs on a worker thread with a
+blocking socket, so time the event loop spends elsewhere is not counted
+(docs/ARCHITECTURE_DECISIONS.md § ADR-019). Standard library only, so it
+behaves the same on every OS.
 """
 
 from __future__ import annotations
@@ -14,7 +16,6 @@ import secrets
 import socket
 import struct
 import time
-from typing import override
 
 DNS_PORT = 53
 RCODE_NOERROR = 0
@@ -90,52 +91,38 @@ def parse_txt_answers(data: bytes) -> list[str]:
     return answers
 
 
-class _Exchange(asyncio.DatagramProtocol):
-    """Sends one query and resolves with (reply bytes, receive time) on the matching reply."""
+_MAX_REPLY = 65535
+_LAST_WAIT_S = 0.001  # past the deadline, one short wait that ends in a timeout
 
-    def __init__(self, query: bytes, query_id: int, done: asyncio.Future[tuple[bytes, float]]) -> None:
-        self._query = query
-        self._query_id = query_id
-        self._done = done
-        self.sent_at = 0.0
 
-    @override
-    def connection_made(self, transport: asyncio.BaseTransport) -> None:
-        self.sent_at = time.perf_counter()
-        transport.sendto(self._query)  # type: ignore[attr-defined]
-
-    @override
-    def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
-        if parse_rcode(data, self._query_id) is not None and not self._done.done():
-            self._done.set_result((data, time.perf_counter()))
-
-    @override
-    def error_received(self, exc: Exception) -> None:
-        if not self._done.done():
-            self._done.set_exception(exc)
+def _exchange_blocking(
+    server: str, port: int, query: bytes, query_id: int, timeout_s: float
+) -> tuple[int, bytes, float] | None:
+    """Send query and wait for its reply on this thread; return (rcode, reply, elapsed ms), or None."""
+    family = socket.AF_INET6 if ipaddress.ip_address(server).version == 6 else socket.AF_INET
+    with socket.socket(family, socket.SOCK_DGRAM) as sock:
+        try:
+            sock.connect((server, port))
+            sent_at = time.perf_counter()
+            sock.send(query)
+            deadline = sent_at + timeout_s
+            while True:  # skip replies to other queries until ours arrives or the deadline passes
+                sock.settimeout(max(deadline - time.perf_counter(), _LAST_WAIT_S))
+                data = sock.recv(_MAX_REPLY)
+                received_at = time.perf_counter()
+                rcode = parse_rcode(data, query_id)
+                if rcode is not None:
+                    return rcode, data, (received_at - sent_at) * 1000
+        except OSError:  # includes TimeoutError, and a refused or unreachable port
+            return None
 
 
 async def _exchange(server: str, name: str, qtype: int, timeout_s: float, port: int) -> tuple[int, bytes, float] | None:
-    """Send one query; return (rcode, reply, elapsed ms), or None on timeout or error."""
-    loop = asyncio.get_running_loop()
+    """Send one query off the event loop; return (rcode, reply, elapsed ms), or None on timeout or error."""
     query_id = secrets.randbelow(0x10000)
-    done: asyncio.Future[tuple[bytes, float]] = loop.create_future()
-    family = socket.AF_INET6 if ipaddress.ip_address(server).version == 6 else socket.AF_INET
-    transport, protocol = await loop.create_datagram_endpoint(
-        lambda: _Exchange(build_query(query_id, name, qtype), query_id, done),
-        remote_addr=(server, port),
-        family=family,
+    return await asyncio.to_thread(
+        _exchange_blocking, server, port, build_query(query_id, name, qtype), query_id, timeout_s
     )
-    try:
-        data, received_at = await asyncio.wait_for(done, timeout_s)
-    except (TimeoutError, OSError):
-        return None
-    finally:
-        transport.close()
-    rcode = parse_rcode(data, query_id)
-    if rcode is None:
-        return None
-    return rcode, data, (received_at - protocol.sent_at) * 1000
 
 
 async def query_time_ms(server: str, timeout_s: float, port: int = DNS_PORT) -> float | None:

@@ -8,6 +8,7 @@ Adding a backend means adding its module in `backends/`, its name to
 from __future__ import annotations
 
 import asyncio
+import ssl
 from collections.abc import Callable
 
 import aiohttp
@@ -34,14 +35,19 @@ async def run_speed_test(
     backend: BackendName,
     session: aiohttp.ClientSession,
     data_limit: DataLimit = DataLimit.even(SPEED_TEST_DATA_LIMIT_MB_DEFAULT),  # noqa: B008  # frozen, so shared safely
+    probe_ssl: ssl.SSLContext | None = None,
 ) -> SpeedTestResult:
-    """Run one test with *backend* within *data_limit*; any failure, timeout included, raises SpeedTestError."""
+    """Run one test with *backend* within *data_limit*; any failure, timeout included, raises SpeedTestError.
+
+    *probe_ssl* is the SSL context *session* verifies servers with, for the latency probes' own session
+    (ADR-019); None gives them aiohttp's default.
+    """
     runner = _backends()[backend]()
     transfer = Transfer()
     limit = asyncio.timeout(SPEED_TEST_TIMEOUT_S)
     try:
         async with limit:
-            return await runner.run(session, data_limit, transfer)
+            return await runner.run(session, data_limit, transfer, probe_ssl)
     except SpeedTestError as err:
         message = str(err)
         cause: BaseException = err
