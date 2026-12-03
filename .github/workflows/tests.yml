@@ -41,7 +41,7 @@ jobs:
       # uv, as make setup installs: the same resolver locally and in CI, and its cache
       # holds built wheels, so a run installs rather than resolves and downloads.
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           cache-suffix: ha-${{ matrix.ha }}
@@ -102,7 +102,7 @@ jobs:
           python-version: "3.12"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: packages/internet_health_monitor_core/pyproject.toml
