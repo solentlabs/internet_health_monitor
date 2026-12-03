@@ -59,6 +59,10 @@ One engine serves the HTTP backends; NDT7 follows M-Lab's protocol.
    counted. Each reads the time to the first response byte, less
    Cloudflare's processing time from its `server-timing` header (R5).
    Spacing, scheduling and the six connections are Waveform's (R3).
+   Probes run on their own thread, event loop and HTTP session, so the
+   work of moving the test's data never delays a reading; that session
+   verifies servers with the host's SSL context
+   (ARCHITECTURE_DECISIONS.md § ADR-019).
 2. **Idle latency:** the mean of 8 s of probes, before any load.
    Waveform's idle phase and statistic (R3).
 3. **Download:** 4 parallel streams, each fetching large chunks back to

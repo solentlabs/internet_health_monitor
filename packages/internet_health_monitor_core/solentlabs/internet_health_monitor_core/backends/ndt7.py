@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import ssl
 import statistics
 import time
 from dataclasses import dataclass
@@ -164,8 +165,17 @@ class Ndt7Backend:
             raise SpeedTestError("M-Lab server accepted no data")
         return _Run(sent * 8 / 1e6 / elapsed, sent, readings, ended_by, elapsed)
 
-    async def run(self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer) -> SpeedTestResult:
-        """Run one test, falling back to the next candidate if a server cannot be reached."""
+    async def run(
+        self,
+        session: aiohttp.ClientSession,
+        limit: DataLimit,
+        transfer: Transfer,
+        probe_ssl: ssl.SSLContext | None = None,
+    ) -> SpeedTestResult:
+        """Run one test, falling back to the next candidate if a server cannot be reached.
+
+        *probe_ssl* is unused: NDT7 reads latency from the server and sends no probes.
+        """
         started = now()
         last_error: Exception | None = None
         for candidate in await self._locate_servers(session):

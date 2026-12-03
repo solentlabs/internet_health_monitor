@@ -87,7 +87,9 @@ it uses your data allowance and loads your household's connection.
 ## Submitting changes
 
 Fork, branch, and open a pull request against `main`; the template
-lists what it needs.
+lists what it needs. Leave its base as `main`: the maintainer moves it to
+the open release branch, and until then a failing "Require a release
+branch" step in Changelog Check is expected and needs no fix.
 
 - **Before pushing:** the pre-commit hooks check formatting, lint, types,
   spelling and Markdown on each commit, and run `make check` and

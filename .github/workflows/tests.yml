@@ -2,9 +2,11 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/*"]
   pull_request:
-    branches: [main]
+    branches: [main, "release/*"]
+    # "edited" covers a base-branch retarget onto a release branch.
+    types: [opened, edited, synchronize, reopened]
   workflow_call: # release.yml runs it on the tagged commit before building
 
 jobs:

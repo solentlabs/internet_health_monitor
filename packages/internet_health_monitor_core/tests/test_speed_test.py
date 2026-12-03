@@ -4,14 +4,27 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import datetime
+import ipaddress
+import itertools
 import json
-from collections.abc import AsyncIterator, Callable, Sequence
+import ssl
+import threading
+import time
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 import aiohttp
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 
 from solentlabs.internet_health_monitor_core import speed_test, speed_test_runner, timing
 from solentlabs.internet_health_monitor_core.backends import _http, cloudflare
@@ -33,6 +46,8 @@ from solentlabs.internet_health_monitor_core.speed_test_runner import run_speed_
 pytestmark = pytest.mark.usefixtures("socket_enabled")
 
 LIMIT = DataLimit(4, 4)  # MB per direction: keeps every test fast
+# How long the event loop stays busy while a probe's reply arrives (ADR-019)
+BUSY_LOOP_S = 0.3
 BLOCK = b"\0" * 65536
 SLOW_BLOCK_S = 0.01
 
@@ -388,7 +403,8 @@ async def test_idle_latency_spans_the_window(
         return reading
 
     monkeypatch.setattr(_http, "probe", scripted)
-    assert await _http._idle_latency(None, None) == expected  # type: ignore[arg-type]
+    async with _http._ProbeThread() as probes:
+        assert await _http._idle_latency(probes, None) == expected  # type: ignore[arg-type]
     assert next(pending, "done") == "done"  # every reading in the window was taken
 
 
@@ -397,7 +413,7 @@ async def test_limit_inside_warmup_measures_the_whole_run(monkeypatch: pytest.Mo
     monkeypatch.setattr(timing, "SPEED_TEST_WARMUP_S", 1.0)
     monkeypatch.setattr(timing, "SPEED_TEST_PROBE_INTERVAL_S", 0.001)
     pending = [10.0, 10.0, 40.0]  # mean 20, median 10
-    probed = asyncio.Event()
+    probed = threading.Event()  # set on the probe thread
 
     async def scripted(_session: aiohttp.ClientSession, _server: _http.HttpServer) -> float:
         if not pending:
@@ -406,14 +422,16 @@ async def test_limit_inside_warmup_measures_the_whole_run(monkeypatch: pytest.Mo
         return pending.pop(0)
 
     async def burst(_session: aiohttp.ClientSession, _server: _http.HttpServer, _index: int, counter: Any) -> None:
-        await probed.wait()  # every probe answered, then the limit is reached well inside the 1 s warm-up
+        while not probed.is_set():  # every probe answered, then the limit is reached well inside the 1 s warm-up
+            await asyncio.sleep(0.001)
         await asyncio.sleep(0.05)
         while not counter.full:
             counter.add(_http.READ_CHUNK)
 
     monkeypatch.setattr(_http, "probe", scripted)
     counter = _http._Counter(1_000_000, Transfer(), "downloaded")
-    direction = await _http._direction(None, None, burst, counter)  # type: ignore[arg-type]
+    async with _http._ProbeThread() as probes:
+        direction = await _http._direction(None, probes, None, burst, counter)  # type: ignore[arg-type]
     assert (direction.ended_by, direction.latency_ms) == ("data_limit", 20.0)
     assert direction.seconds < 0.5
     assert direction.mbps == pytest.approx(counter.total * 8 / 1e6 / direction.seconds, rel=0.1)
@@ -475,14 +493,18 @@ async def test_run_speed_test_wraps_errors_and_timeouts(monkeypatch: pytest.Monk
     class Broken:
         name = "cloudflare"
 
-        async def run(self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer) -> SpeedTestResult:
+        async def run(
+            self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer, probe_ssl: ssl.SSLContext | None
+        ) -> SpeedTestResult:
             seen.append(limit)
             raise aiohttp.ClientConnectionError("refused")
 
     class Slow:
         name = "cloudflare"
 
-        async def run(self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer) -> SpeedTestResult:
+        async def run(
+            self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer, probe_ssl: ssl.SSLContext | None
+        ) -> SpeedTestResult:
             await asyncio.sleep(10)
             raise AssertionError
 
@@ -516,7 +538,9 @@ async def test_request_timeout_is_not_reported_as_test_timeout(monkeypatch: pyte
     class RequestTimesOut:
         name = "cloudflare"
 
-        async def run(self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer) -> SpeedTestResult:
+        async def run(
+            self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer, probe_ssl: ssl.SSLContext | None
+        ) -> SpeedTestResult:
             raise TimeoutError
 
     monkeypatch.setattr(speed_test_runner, "_backends", lambda: {"cloudflare": RequestTimesOut})
@@ -552,7 +576,9 @@ async def test_failure_before_connecting_moved_nothing(monkeypatch: pytest.Monke
     class Refused:
         name = "cloudflare"
 
-        async def run(self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer) -> SpeedTestResult:
+        async def run(
+            self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer, probe_ssl: ssl.SSLContext | None
+        ) -> SpeedTestResult:
             raise aiohttp.ClientConnectionError("refused")
 
     monkeypatch.setattr(speed_test_runner, "_backends", lambda: {"cloudflare": Refused})
@@ -589,3 +615,166 @@ async def test_malformed_server_data_is_a_speed_test_error(
     monkeypatch.setattr(speed_test_runner, "_backends", lambda: {name: lambda: BACKENDS[name](fake.base)})
     with pytest.raises(SpeedTestError):
         await run_speed_test(name, session, DataLimit.even(8))  # type: ignore[arg-type]
+
+
+class _HeldProbe:
+    """A probe server on its own threads: the first probe after the warm-up waits until told to answer."""
+
+    def __init__(self) -> None:
+        self.received, self.send = threading.Event(), threading.Event()
+        count = itertools.count()
+        held = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self) -> None:
+                if next(count) == _http.PROBE_CONNECTIONS:
+                    held.received.set()
+                    held.send.wait(2)
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *_: Any) -> None:
+                """Keep test output quiet."""
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server.daemon_threads = True
+        self.url = f"http://127.0.0.1:{self._server.server_address[1]}/probe"
+
+    @contextlib.contextmanager
+    def running(self) -> Iterator[_HeldProbe]:
+        """Serve until the block ends."""
+        thread = threading.Thread(target=self._server.serve_forever)
+        thread.start()
+        try:
+            yield self
+        finally:
+            self.send.set()
+            self._server.shutdown()
+            self._server.server_close()
+            thread.join()
+
+
+async def test_idle_probe_excludes_busy_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A probe reply that arrives while the event loop is busy is timed at its arrival (ADR-019)."""
+    monkeypatch.setattr(timing, "SPEED_TEST_IDLE_S", 0.6)
+    monkeypatch.setattr(timing, "SPEED_TEST_PROBE_INTERVAL_S", 0.1)
+    with _HeldProbe().running() as held:
+        server = _http.HttpServer(
+            name="held", download_url=lambda _: held.url, upload_url=lambda: held.url, probe_url=lambda: held.url
+        )
+        async with _http._ProbeThread() as probes:
+            task = asyncio.create_task(_http._idle_latency(probes, server))
+            while not held.received.is_set():
+                await asyncio.sleep(0.001)
+            held.send.set()
+            time.sleep(BUSY_LOOP_S)  # the loop does other work while the reply arrives
+            idle = await task
+    assert idle is not None and idle < BUSY_LOOP_S * 1000 / 10
+
+
+@dataclass(frozen=True)
+class _Tls:
+    """A private certificate authority: the server's context, and a client context that trusts only it."""
+
+    server: ssl.SSLContext
+    client: ssl.SSLContext
+
+
+def _pem(path: Path, data: bytes) -> str:
+    """Write PEM bytes and return the path, for ssl's file-based loaders."""
+    path.write_bytes(data)
+    return str(path)
+
+
+@pytest.fixture(scope="module")
+def tls(tmp_path_factory: pytest.TempPathFactory) -> _Tls:
+    """A CA and a certificate for 127.0.0.1 it signed; no public CA trusts it."""
+    folder = tmp_path_factory.mktemp("tls")
+    now_ = datetime.datetime.now(datetime.UTC)
+    ca_key, key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
+    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "IHM test CA")])
+    ca = (
+        x509.CertificateBuilder()
+        .subject_name(ca_name)
+        .issuer_name(ca_name)
+        .public_key(ca_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now_ - datetime.timedelta(days=1))
+        .not_valid_after(now_ + datetime.timedelta(days=1))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), critical=True)
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), critical=False)
+        .sign(ca_key, hashes.SHA256())
+    )
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")]))
+        .issuer_name(ca_name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now_ - datetime.timedelta(days=1))
+        .not_valid_after(now_ + datetime.timedelta(days=1))
+        .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), critical=False)
+        .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)
+        .sign(ca_key, hashes.SHA256())
+    )
+    server = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    server.load_cert_chain(
+        _pem(folder / "cert.pem", cert.public_bytes(serialization.Encoding.PEM)),
+        _pem(
+            folder / "key.pem",
+            key.private_bytes(
+                serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+            ),
+        ),
+    )
+    client = ssl.create_default_context(cafile=_pem(folder / "ca.pem", ca.public_bytes(serialization.Encoding.PEM)))
+    return _Tls(server, client)
+
+
+# The host's session trusts the private CA; the probe session gets... -> the test measures?
+# fmt: off
+PROBE_SSL_CASES = [
+    ("the host's SSL context", True,  True),
+    ("aiohttp's default",      False, False),
+]
+# fmt: on
+
+
+@pytest.mark.parametrize(
+    ("description", "pass_context", "measured"), PROBE_SSL_CASES, ids=[c[0] for c in PROBE_SSL_CASES]
+)
+async def test_probe_session_trusts_what_the_host_trusts(
+    tls: _Tls, description: str, pass_context: bool, measured: bool
+) -> None:
+    """Probes verify the server with the host's SSL context, so a CA the host trusts works for probes too."""
+    provider = Fake()
+    server = TestServer(provider.app(), host="127.0.0.1")
+    await server.start_server(ssl=tls.server)
+    base = str(server.make_url("")).rstrip("/")
+    try:
+        async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=tls.client)) as session:
+            run = CloudflareBackend(base).run(session, LIMIT, Transfer(), tls.client if pass_context else None)
+            if measured:
+                assert (await run).idle_latency_ms is not None
+            else:
+                with pytest.raises(aiohttp.ClientConnectorCertificateError):
+                    await run
+    finally:
+        await server.close()
+
+
+async def test_probe_thread_leaves_no_thread_behind() -> None:
+    """Ending a test stops the probe thread and its loop's executor, waiting for both."""
+    await asyncio.to_thread(lambda: None)  # the host loop's own executor stays, as a host's does
+    before = set(threading.enumerate())
+
+    async def use_the_executor() -> None:  # as aiohttp's resolver does for a host name
+        await asyncio.get_running_loop().run_in_executor(None, time.sleep, 0.01)
+
+    async with _http._ProbeThread() as probes:
+        await probes._call(use_the_executor())
+    assert set(threading.enumerate()) <= before

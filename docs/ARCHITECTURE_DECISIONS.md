@@ -25,6 +25,7 @@ Use cases: [USE_CASES.md](USE_CASES.md) (`UC-<n>`).
 | [016](#adr-016-gateway-hops-and-dns-always-run) | Gateway, hops and DNS always run | Accepted |
 | [017](#adr-017-speed-test-latency-measured-as-waveform-measures-it) | Speed test latency measured as Waveform measures it | Accepted |
 | [018](#adr-018-card-form-choices-translated-through-undocumented-frontend-behavior) | Card form choices translated through undocumented frontend behavior | Accepted |
+| [019](#adr-019-latency-timed-off-home-assistants-event-loop) | Latency timed off Home Assistant's event loop | Open |
 
 ---
 
@@ -736,3 +737,50 @@ the one untranslated text in the card.
 **Constraint:** The undocumented access stays confined to labeling the
 form's choices, with the English fallback and its test; nothing else
 in the card depends on it.
+
+---
+
+## ADR-019: Latency timed off Home Assistant's event loop
+
+**Status:** Open
+
+**Context:** Two readings are timed by Core itself: DNS latency, and
+the HTTP speed test probes behind idle and loaded latency (Cloudflare,
+LibreSpeed). Ping latency is the round-trip time `ping` reports (R10);
+NDT7 latency is the server kernel's (R9). Timed on Home Assistant's
+event loop, a reply is stamped only when the loop gets to it, so time
+the loop spends on other work reads as latency. During a speed test
+that other work includes moving the test's own data, which inflates
+loaded latency and the bufferbloat grade built on it.
+
+**Decision:** Core times its own latency readings away from that loop.
+
+- DNS: the query runs on a worker thread (`asyncio.to_thread`) with a
+  blocking UDP socket. The thread reads the clock right before it sends
+  and right after the reply arrives. The owner lookup's TXT queries
+  (ADR-006) use the same exchange.
+- Speed test probes: a thread with its own event loop and its own
+  HTTP session starts and times every probe, warm-up included, for the
+  length of the test. The load streams stay on the session the host
+  passes in. A session belongs to one loop, so probes cannot share it;
+  the host passes the SSL context its session verifies servers with
+  (`probe_ssl`), so both trust the same certificate authorities. Home
+  Assistant passes the context its shared session uses
+  (`homeassistant.util.ssl.client_context`). Without one, aiohttp's default. When
+  the test ends the thread's loop shuts down its executor and waits for
+  it, so no thread outlives the test.
+
+**Trade-offs:** One extra thread per DNS query, held until the reply or
+the timeout, and one per speed test. A thread still needs Python's
+interpreter lock to read the clock, so a busy loop can add a little,
+bounded by the interpreter's thread switch interval. A paused or
+starved host still adds its pause, as it does to everything on that
+machine. The probe session takes only the host's SSL context, not
+other settings a host gives its shared session.
+
+LibreSpeed's server choice probes each listed server once, together, on
+the host's loop: a ranking, not a reading, and a busy moment delays all
+of them alike.
+
+**Constraint:** A latency reading Core times itself is never timed on
+the event loop the host runs Core on.

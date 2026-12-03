@@ -53,6 +53,8 @@ result = await NetworkDiagnostics().run_diagnostics()
 print(result.to_dict())
 
 # Speed test: pass your own aiohttp session; failures raise SpeedTestError.
+# Latency probes run on their own session: pass probe_ssl=<SSLContext> to have it
+# trust what your session trusts (default: aiohttp's).
 import aiohttp
 from solentlabs.internet_health_monitor_core.data_plan import automatic_limit
 from solentlabs.internet_health_monitor_core.speed_test import DataLimit

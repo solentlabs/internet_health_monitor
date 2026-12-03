@@ -23,6 +23,25 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Every merge into main is a tagged release, so a PR into main must
+      # come from this repo's release branch; a contributor PR is moved to
+      # the open release branch first. The head ref is contributor-controlled,
+      # so it is read from env, never interpolated into the script.
+      # See docs/RELEASING.md § Release Branches.
+      - name: Require a release branch (PRs into main)
+        if: github.base_ref == 'main'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          if [ "$HEAD_REPO" != "$BASE_REPO" ] || ! [[ "$HEAD_REF" =~ ^release/v[0-9]+\.[0-9]+\.[0-9]+(b[0-9]+)?$ ]]; then
+            echo "Expected for a contributor PR: nothing to fix. The maintainer moves this PR to the open release branch, and this check then passes."
+            echo "Only a release branch of $BASE_REPO merges into main; this PR is $HEAD_REPO:$HEAD_REF (docs/RELEASING.md § Release Branches)."
+            exit 1
+          fi
+          echo "Release branch: $HEAD_REF"
+
       # Reports only on lines this PR touches. Entries published before
       # these rules existed are read for context, never flagged.
       - name: Validate CHANGELOG.md structure
