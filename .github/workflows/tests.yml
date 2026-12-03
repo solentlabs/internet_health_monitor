@@ -108,7 +108,7 @@ jobs:
           cache-dependency-glob: packages/internet_health_monitor_core/pyproject.toml
 
       - name: Install Core and test tools
-        run: uv pip install --system -e packages/internet_health_monitor_core pytest pytest-asyncio pytest-cov pytest-socket
+        run: uv pip install --system -e packages/internet_health_monitor_core pytest pytest-asyncio pytest-cov pytest-socket cryptography
 
       - name: Run Core tests
         run: pytest packages/internet_health_monitor_core/tests --no-cov -p no:cacheprovider
