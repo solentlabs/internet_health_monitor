@@ -805,6 +805,8 @@ ISP's first router answered from a private RFC 1918 address and its
 next one from shared space (RFC 6598), so "the first non-private hop"
 would skip the ISP's first router.
 
+Discussed in [Ideas #28](https://github.com/solentlabs/internet_health_monitor/discussions/28).
+
 **Decision:** Not made. To settle before it is built:
 
 - How the home's edge is found: a setting for the number of routers in

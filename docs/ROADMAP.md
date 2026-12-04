@@ -206,6 +206,7 @@ and outside services only by the user's choice (ADR-006).
 | [**Multi-WAN and failover**](https://github.com/solentlabs/internet_health_monitor/discussions/20) | Which connection is in use, and when it switched | Needs a way to tell connections apart from the HA host |
 | [**DNS resolver comparison**](https://github.com/solentlabs/internet_health_monitor/discussions/21) | The same uncached lookup timed against a few public resolvers beside your own, one sensor each, and its own card part (shaped 2026-11-23) | A new outside service: its ADR and each provider's terms for DNS queries first (ADR-006) |
 | [**IPv6**](https://github.com/solentlabs/internet_health_monitor/discussions/22) | The IPv6 path, which may differ from the IPv4 one | ADR-014 names where it would be added |
+| [**Hops past the home**](https://github.com/solentlabs/internet_health_monitor/discussions/28) | Your ISP's first routers when more than one router sits between HA and the internet | How the home's edge is found is open (ADR-020) |
 
 ## Not Built
 
