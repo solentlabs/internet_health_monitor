@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from functools import partial
 from importlib.metadata import (
     PackageNotFoundError,
     version as package_version,
@@ -26,7 +27,6 @@ from homeassistant.util import dt as dt_util
 
 from solentlabs.internet_health_monitor_core import timing
 from solentlabs.internet_health_monitor_core.network_diagnostics import (
-    DnsSource,
     NetworkDiagnostics,
     NetworkDiagnosticsConfig,
 )
@@ -94,11 +94,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: InternetHealthConfigEntr
     core = await hass.async_add_executor_job(_core_version)
     _LOGGER.info("%s v%s starting [%s] — core: %s", NAME, VERSION, installation_type, core)
     options = entry.options
-    dns_server, dns_source = await _async_dns_server(hass, options.get(CONF_DNS_SERVER, DEFAULT_DNS_SERVER))
+    dns_server = dns_server_address(options.get(CONF_DNS_SERVER, DEFAULT_DNS_SERVER))
     config = NetworkDiagnosticsConfig(
         ping_count=options.get(CONF_PING_COUNT, DEFAULT_PING_COUNT),
         dns_server=dns_server,
-        dns_source=dns_source,
+        host_dns=partial(_async_host_dns, hass) if is_hassio(hass) else None,
         hop_ownership=options.get(CONF_HOP_OWNERSHIP, False),
         internet_reference=reference_address(options.get(CONF_INTERNET_REFERENCE, DEFAULT_INTERNET_REFERENCE)),
     )
@@ -243,26 +243,23 @@ def reference_address(choice: str) -> str | None:
     return INTERNET_REFERENCES.get(choice, choice)
 
 
-async def _async_dns_server(hass: HomeAssistant, choice: str) -> tuple[str, DnsSource | None]:
-    """The server to time and, if found here, its source; under the Supervisor auto is the host's resolver."""
-    address = dns_server_address(choice)
-    if address != DEFAULT_DNS_SERVER or not is_hassio(hass):
-        return address, None
+async def _async_host_dns(hass: HomeAssistant) -> str | None:
+    """The host's own DNS server as the Supervisor reports it, not its DNS forwarder; Core asks again later."""
     try:
         info = await get_supervisor_client(hass).network.info()
     except SupervisorError as err:
         _LOGGER.debug("Supervisor network info unavailable, using the system resolver: %s", err)
-        return address, None
+        return None
     for interface in info.interfaces:
         if interface.primary and interface.ipv4 and interface.ipv4.nameservers:
-            server = str(interface.ipv4.nameservers[0])
-            _LOGGER.info("Using the host's DNS server %s, as the Supervisor reports it", server)
-            return server, "host"
+            return str(interface.ipv4.nameservers[0])
     _LOGGER.debug("Supervisor reports no host DNS server, using the system resolver")
-    return address, None
+    return None
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: InternetHealthConfigEntry) -> bool:
-    """Unload a config entry, writing the usage totals first; runtime_data is released by HA."""
+    """Unload after a running speed test ends, writing the usage totals first; HA releases runtime_data."""
+    if speed_test := entry.runtime_data.speed_test:
+        await speed_test.async_wait_for_test()  # its data reaches the totals, and a reload cannot overlap it
     await entry.runtime_data.coordinator.usage.async_save()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

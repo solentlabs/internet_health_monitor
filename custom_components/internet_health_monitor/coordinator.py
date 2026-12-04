@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import random
 from collections.abc import Coroutine
@@ -40,6 +41,7 @@ from solentlabs.internet_health_monitor_core.timing import (
     SPEED_TEST_DATA_LIMIT_MB_AUTO,
     SPEED_TEST_MLAB_AUTOMATED_DAILY,
     SPEED_TEST_MLAB_AUTOMATED_WAIT_MAX_S,
+    SPEED_TEST_TIMEOUT_S,
 )
 
 from .common_text import async_text
@@ -54,6 +56,9 @@ NOTIFICATION_ID = f"{DOMAIN}_speed_test"
 # Users who want another interval disable polling and call
 # homeassistant.update_entity from an automation (.github/README.md § Polling).
 SCAN_INTERVAL = timedelta(seconds=POLL_INTERVAL_S)
+
+# A reload waits for a running test at most this long: a test ends by its own timeout.
+SPEED_TEST_UNLOAD_WAIT_S = SPEED_TEST_TIMEOUT_S
 
 ReachabilityTarget = Literal["gateway", "internet"]
 # What async_call_later accepts; HassJob is invariant in its return type.
@@ -137,6 +142,10 @@ class InternetHealthCoordinator(DataUpdateCoordinator[NetworkDiagnosticsResult])
     @override
     async def _async_update_data(self) -> NetworkDiagnosticsResult:
         """Run one poll; a failure marks entities unavailable until the next success."""
+        # A poll due during a speed test runs when it ends: it measures the connection, not the test's load.
+        runtime = getattr(self.config_entry, "runtime_data", None)  # absent during the first refresh
+        if runtime and runtime.speed_test:
+            await runtime.speed_test.async_wait_for_test()
         try:
             result = await self.diagnostics.run_diagnostics()
         except Exception as err:  # a failed poll still sent its probes; finally counts them
@@ -199,7 +208,8 @@ class SpeedTestCoordinator(DataUpdateCoordinator[SpeedTestResult | None]):
         self.budget_gb = budget_gb
         self.data = None
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
-        # {"at": epoch seconds, "automated": no person started it, "mb": data used, the limit until it ends}
+        # {"at": epoch seconds, "automated": no person started it, "mb": data used, the limit until it ends,
+        #  "waiting": an automated M-Lab run not yet started}
         self._runs: list[dict[str, Any]] = []
         self._failure = ""  # Core's reason for the last failed test
         self._last_mb = 0.0  # data the last test moved, completed or failed
@@ -211,12 +221,15 @@ class SpeedTestCoordinator(DataUpdateCoordinator[SpeedTestResult | None]):
         self.next_automatic: datetime | None = None  # when the next automatic test is scheduled
         self._unloaded = False  # a test still running at unload must not touch the entry
         self._running = False  # a test is moving data now; another press is ignored
+        self._idle = asyncio.Event()  # set while no test runs; polls and unload wait on it
+        self._idle.set()
         entry.async_on_unload(self._cancel_pending)
 
     async def async_load(self) -> None:
         """Restore run times (for the limits), the last automatic test and result; schedule the next if chosen."""
         stored = await self._store.async_load() or {}
-        self._runs = list(stored.get("runs", []))
+        # A wait does not survive a restart: a run still waiting never ran, so it is not charged.
+        self._runs = [run for run in stored.get("runs", []) if not run.get("waiting")]
         self._last_automatic = stored.get("last_automatic")
         if last := stored.get("last"):
             self.data = SpeedTestResult(**last)
@@ -251,6 +264,10 @@ class SpeedTestCoordinator(DataUpdateCoordinator[SpeedTestResult | None]):
         """Run an automatic test unless a limit refuses it; a refusal is logged and tried the next night."""
         self._automatic = None
         self.next_automatic = None
+        if self._running:
+            _LOGGER.info("Automatic speed test skipped: a speed test is already running")
+            self._schedule_automatic(after_tonight=True)
+            return
         try:
             run = self._accept(dt_util.utcnow().timestamp(), automated=True)
         except ServiceValidationError as err:
@@ -289,8 +306,14 @@ class SpeedTestCoordinator(DataUpdateCoordinator[SpeedTestResult | None]):
         run = {"at": now, "automated": automated, "mb": float(limit.total_mb)}
         self._limits[id(run)] = limit  # a run that waits still tests within what it reserved
         self._runs.append(run)
-        self.usage.add_speed_test_run()
         return run
+
+    async def async_wait_for_test(self) -> None:
+        """Return when no test is running, or after SPEED_TEST_UNLOAD_WAIT_S."""
+        try:
+            await asyncio.wait_for(self._idle.wait(), SPEED_TEST_UNLOAD_WAIT_S)
+        except TimeoutError:
+            _LOGGER.warning("A speed test is still running after %d s; not waiting for it", SPEED_TEST_UNLOAD_WAIT_S)
 
     def _check_limits(self, now: float, automated: bool, limit_mb: int) -> None:
         """Refuse a run past Tests per day, the data budget, or, for M-Lab, its automated limit (R9)."""
@@ -336,6 +359,7 @@ class SpeedTestCoordinator(DataUpdateCoordinator[SpeedTestResult | None]):
         # A run counts when accepted: a failed or waiting run still uses the allowance.
         run = self._accept(dt_util.utcnow().timestamp(), automated=automated)
         if self.backend == "mlab" and automated:
+            run["waiting"] = True
             await self._async_save()
             delay = random.uniform(
                 0, SPEED_TEST_MLAB_AUTOMATED_WAIT_MAX_S
@@ -373,26 +397,34 @@ class SpeedTestCoordinator(DataUpdateCoordinator[SpeedTestResult | None]):
         """Run the test, store the history and result, and add its data to the usage totals and the budget."""
         self._last_mb = 0.0
         self._limit = self._limits.pop(id(run))
+        run.pop("waiting", None)
         self._running = True
+        self._idle.clear()
         try:
+            self.usage.add_speed_test_run()
             await self.async_refresh()
+            if self._unloaded:
+                return  # unload stopped waiting for this test: HA dropped the entry's runtime data
+            if self.last_update_success and self.data:
+                self.usage.add_speed_test_data(self.data.downloaded_mb, self.data.uploaded_mb)
+                self._last_mb = self.data.downloaded_mb + self.data.uploaded_mb
+            run["mb"] = round(self._last_mb, 1)
+            await self._async_save()
+            # Usage sensors belong to the poll coordinator; show the new totals now.
+            self.config_entry.runtime_data.coordinator.async_update_listeners()
         finally:
             self._running = False
-        if self._unloaded:
-            return  # unloaded mid-test: HA dropped the entry's runtime data
-        if self.last_update_success and self.data:
-            self.usage.add_speed_test_data(self.data.downloaded_mb, self.data.uploaded_mb)
-            self._last_mb = self.data.downloaded_mb + self.data.uploaded_mb
-        run["mb"] = round(self._last_mb, 1)
-        await self._async_save()
-        # Usage sensors belong to the poll coordinator; show the new totals now.
-        self.config_entry.runtime_data.coordinator.async_update_listeners()
+            self._idle.set()
 
     async def _async_run_waiting(self, run: dict[str, Any], _now: datetime) -> None:
         """Start an automated run whose random wait is over; a failure shows on the sensors."""
         self._pending.pop(id(run), None)  # waits are random: runs finish waiting in any order
         if self._running:
             _LOGGER.warning("A speed test is already running; the waiting automated test is skipped")
+            # It never ran: it gives back its place in the day's count and its share of the budget.
+            self._runs.remove(run)
+            self._limits.pop(id(run), None)
+            await self._async_save()
             return
         await self._async_test(run)
 

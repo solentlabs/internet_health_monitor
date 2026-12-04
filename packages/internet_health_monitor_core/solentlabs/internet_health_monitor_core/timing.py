@@ -105,3 +105,8 @@ REACHABILITY_DOWN_RECHECK_S = 10.0
 # Seconds between traceroutes while fewer than three hops are known. IHM's choice:
 # a modem can take minutes to sync after a power cut, and one trace is a few packets.
 TRACE_RETRY_S = 600
+
+# Seconds between checks that a known path still holds: the hops are traced again and
+# an auto DNS server is read again. IHM's choice: an ISP can renumber or reroute, and
+# DHCP can hand out a new DNS server, without the gateway changing.
+PATH_RECHECK_S = 3600

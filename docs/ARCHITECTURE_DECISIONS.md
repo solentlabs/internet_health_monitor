@@ -26,6 +26,7 @@ Use cases: [USE_CASES.md](USE_CASES.md) (`UC-<n>`).
 | [017](#adr-017-speed-test-latency-measured-as-waveform-measures-it) | Speed test latency measured as Waveform measures it | Accepted |
 | [018](#adr-018-card-form-choices-translated-through-undocumented-frontend-behavior) | Card form choices translated through undocumented frontend behavior | Accepted |
 | [019](#adr-019-latency-timed-off-home-assistants-event-loop) | Latency timed off Home Assistant's event loop | Open |
+| [020](#adr-020-hops-past-the-home) | Hops past the home | Open |
 
 ---
 
@@ -784,3 +785,32 @@ of them alike.
 
 **Constraint:** A latency reading Core times itself is never timed on
 the event loop the host runs Core on.
+
+---
+
+## ADR-020: Hops past the home
+
+**Status:** Open
+
+**Context:** IHM watches the first three hops by position: hop 1 is the
+gateway, hops 2 and 3 the routers after it. With one router in the home,
+hops 2 and 3 are the ISP. With more (double NAT, a mesh system that
+routes, a VM or WSL2 behind NAT), the routers in the home take hops 2
+and 3 and the ISP is never pinged: a WSL2 host behind two home routers
+traces the WSL bridge, a home router and the main router as hops 1 to 3.
+.github/README.md § Known Limitations states this.
+
+Address type cannot mark where the home ends. On the same path the
+ISP's first router answered from a private RFC 1918 address and its
+next one from shared space (RFC 6598), so "the first non-private hop"
+would skip the ISP's first router.
+
+**Decision:** Not made. To settle before it is built:
+
+- How the home's edge is found: a setting for the number of routers in
+  the home, or something measured. Nothing inferred (ADR-004).
+- What hop 2's sensors mean for a user whose hops move: their history
+  and automations follow the new routers, a change for the CHANGELOG's
+  Changed section in a minor version.
+
+**Constraint:** Until decided, hops are counted from the gateway.

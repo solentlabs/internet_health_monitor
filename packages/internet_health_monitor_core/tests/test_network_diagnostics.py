@@ -46,7 +46,66 @@ REDETECT_CASES: list[tuple[str, dict, dict, float, int, str | None]] = [
     ("hops incomplete, too soon", {"hops": {1: "192.168.1.1"}}, {"hops": ALL_HOPS},          60,   1, "192.168.1.1"),
     ("hops incomplete, retried",  {"hops": {1: "192.168.1.1"}}, {"hops": ALL_HOPS},          600,  2, "192.168.1.1"),
     ("no hops, retried",          {"hops": {}},                {"hops": ALL_HOPS},           600,  2, "192.168.1.1"),
-    ("complete hops kept",        {},                          {},                           3600, 1, "192.168.1.1"),
+    ("complete hops, too soon",   {},                          {},                           3599, 1, "192.168.1.1"),
+    ("complete hops, rechecked",  {},                          {},                           3600, 2, "192.168.1.1"),
+]
+# fmt: on
+
+# Known hops, whether they answered the last poll, then what a later trace returns -> the
+# hops IHM pings. A known hop is replaced only when it stopped answering: an ISP that spreads
+# traffic over parallel routers returns a different one per trace while the known one still
+# answers. A failed or partial trace changes nothing; a missing hop is filled in.
+# fmt: off
+NEW_HOPS = {1: "192.168.1.1", 2: "10.0.0.2", 3: "198.51.100.2"}
+GATEWAY_ONLY = {"192.168.1.1": 1.0}
+HOP_UPDATE_CASES: list[tuple[str, dict[int, str], dict[str, float] | None, dict[int, str], dict[int, str]]] = [
+    # (description,                known,              answering,    trace returns,                      hops after)
+    ("path changed, old silent",   ALL_HOPS,           GATEWAY_ONLY, NEW_HOPS,                           NEW_HOPS),
+    ("parallel router, old answers", ALL_HOPS,         None,         NEW_HOPS,                           ALL_HOPS),
+    ("trace failed",               ALL_HOPS,           GATEWAY_ONLY, {},                                 ALL_HOPS),
+    ("partial, same",              ALL_HOPS,           GATEWAY_ONLY, {1: "192.168.1.1", 3: "198.51.100.1"}, ALL_HOPS),
+    ("partial, hop 2 changed",     ALL_HOPS,           GATEWAY_ONLY, {1: "192.168.1.1", 2: "10.0.0.2"},
+     {1: "192.168.1.1", 2: "10.0.0.2", 3: "198.51.100.1"}),
+    ("missing hop found",          {1: "192.168.1.1"}, None,         ALL_HOPS,                           ALL_HOPS),
+]
+# fmt: on
+
+# What three traces return, 10 minutes or an hour apart -> the INFO and WARNING lines
+# about hops. A line is logged when the hops change, not per trace (ARCHITECTURE.md § Logs).
+# fmt: off
+SILENT_2 = {1: "192.168.1.1", 3: "198.51.100.1"}
+HOP_LOG_CASES: list[tuple[str, list[dict[int, str]], list[str]]] = [
+    ("found once",         [ALL_HOPS, ALL_HOPS, ALL_HOPS],
+     ["Detected 3 hops to 8.8.8.8: hop1=192.168.1.1, hop2=10.0.0.1, hop3=198.51.100.1"]),
+    ("silent hop retried", [SILENT_2, SILENT_2, SILENT_2],
+     ["Detected 2 hops to 8.8.8.8: hop1=192.168.1.1, hop3=198.51.100.1"]),
+    ("never found",        [{}, {}, {}],
+     ["No hops detected toward 8.8.8.8; retrying every 600 s"]),
+    ("found after none",   [{}, {}, ALL_HOPS],
+     ["No hops detected toward 8.8.8.8; retrying every 600 s",
+      "Detected 3 hops to 8.8.8.8: hop1=192.168.1.1, hop2=10.0.0.1, hop3=198.51.100.1"]),
+    ("path changed",       [ALL_HOPS, NEW_HOPS, NEW_HOPS],
+     ["Detected 3 hops to 8.8.8.8: hop1=192.168.1.1, hop2=10.0.0.1, hop3=198.51.100.1",
+      "Hops changed toward 8.8.8.8: hop2=10.0.0.2 (was 10.0.0.1), hop3=198.51.100.2 (was 198.51.100.1)"]),
+    ("recheck failed",     [ALL_HOPS, {}, {}],
+     ["Detected 3 hops to 8.8.8.8: hop1=192.168.1.1, hop2=10.0.0.1, hop3=198.51.100.1"]),
+]
+# fmt: on
+
+# Auto DNS: the host's server is read again when the gateway changes or an hour on, so a
+# new router or a DHCP change is followed; a failed re-read keeps the server; a chosen
+# server is never re-read. (description, chosen, first read, later read, gateway then,
+# seconds later, server timed, INFO line about the change or None)
+# fmt: off
+DNS_RECHECK_CASES: list[tuple[str, str, str | None, str | None, str, float, str, str | None]] = [
+    ("DHCP change, hour on",  "auto",    "192.168.1.1", "192.168.86.1", "192.168.1.1",  3600, "192.168.86.1",
+     "DNS server is now 192.168.86.1 (was 192.168.1.1)"),
+    ("DHCP change, too soon", "auto",    "192.168.1.1", "192.168.86.1", "192.168.1.1",  60,   "192.168.1.1", None),
+    ("new router",            "auto",    "192.168.1.1", "192.168.86.1", "192.168.86.1", 60,   "192.168.86.1",
+     "DNS server is now 192.168.86.1 (was 192.168.1.1)"),
+    ("re-read fails",         "auto",    "192.168.1.1", None,           "192.168.1.1",  3600, "192.168.1.1", None),
+    ("unchanged",             "auto",    "192.168.1.1", "192.168.1.1",  "192.168.1.1",  3600, "192.168.1.1", None),
+    ("chosen server",         "9.9.9.9", "192.168.1.1", "192.168.86.1", "192.168.86.1", 3600, "9.9.9.9", None),
 ]
 # fmt: on
 
@@ -892,3 +951,124 @@ async def test_what_one_poll_sends(description: str, reference: str | None, sent
     platform = diag._platform
     await diag.run_diagnostics()
     assert (platform.ping_calls, platform.trace_calls, diag.counts.dns_queries) == sent  # type: ignore[attr-defined]
+
+
+def _hops(result: NetworkDiagnosticsResult) -> dict[int, str]:
+    """The hop addresses one poll pinged."""
+    return {h.hop_number: h.ip for h in result.hops if h.ip}
+
+
+@pytest.mark.parametrize(
+    ("description", "known", "answering", "traced", "expected"),
+    HOP_UPDATE_CASES,
+    ids=[c[0] for c in HOP_UPDATE_CASES],
+)
+async def test_hops_follow_a_changed_path(
+    description: str,
+    known: dict[int, str],
+    answering: dict[str, float] | None,
+    traced: dict[int, str],
+    expected: dict[int, str],
+) -> None:
+    """Known hops are traced again later; one that stopped answering is replaced by a differing address."""
+    diag = _diag(hops=known, rtt=answering)
+    clock = "solentlabs.internet_health_monitor_core.network_diagnostics.monotonic"
+    with patch(clock, return_value=1000.0):
+        await diag.run_diagnostics()
+    diag._platform.hops = traced  # type: ignore[attr-defined]
+    with patch(clock, return_value=1000.0 + 3600):
+        result = await diag.run_diagnostics()
+    assert _hops(result) == expected
+
+
+@pytest.mark.parametrize(("description", "traces", "expected"), HOP_LOG_CASES, ids=[c[0] for c in HOP_LOG_CASES])
+async def test_hop_lines_logged_on_change(
+    description: str, traces: list[dict[int, str]], expected: list[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    """Retries and hourly re-traces log only when the hops change, and a failure once."""
+    diag = _diag(dns="192.168.1.1", rtt=GATEWAY_ONLY)  # hops past the gateway silent, so a change is taken
+    diag.config.internet_reference = None  # trace toward the default target
+    caplog.set_level(logging.INFO)
+    clock = "solentlabs.internet_health_monitor_core.network_diagnostics.monotonic"
+    for poll, traced in enumerate(traces):
+        diag._platform.hops = traced  # type: ignore[attr-defined]
+        with patch(clock, return_value=1000.0 + poll * 3600):
+            await diag.run_diagnostics()
+    assert diag._platform.trace_calls == len(traces)  # type: ignore[attr-defined]
+    hop_lines = ("Detected", "Hops changed", "No hops")
+    assert [r.getMessage() for r in caplog.records if r.getMessage().startswith(hop_lines)] == expected
+
+
+@pytest.mark.parametrize(
+    ("description", "chosen", "first", "then", "gateway", "later", "expected", "line"),
+    DNS_RECHECK_CASES,
+    ids=[c[0] for c in DNS_RECHECK_CASES],
+)
+async def test_dns_server_follows_the_host(
+    description: str,
+    chosen: str,
+    first: str | None,
+    then: str | None,
+    gateway: str,
+    later: float,
+    expected: str,
+    line: str | None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Auto re-reads the host's DNS server on a new gateway or an hour on, and logs a change once."""
+    diag = _diag(dns=first)
+    diag.config.dns_server = chosen
+    caplog.set_level(logging.INFO)
+    clock = "solentlabs.internet_health_monitor_core.network_diagnostics.monotonic"
+    with patch(clock, return_value=1000.0):
+        await diag.run_diagnostics()
+    diag._platform.dns = then  # type: ignore[attr-defined]
+    diag._platform.gateway = gateway  # type: ignore[attr-defined]
+    with patch(clock, return_value=1000.0 + later):
+        result = await diag.run_diagnostics()
+    assert result.dns_server == expected
+    lines = [m for m in caplog.messages if m.startswith("DNS server is now")]
+    assert lines == ([line] if line else [])
+
+
+async def test_host_dns_reader_used_and_read_again() -> None:
+    """A host's own reader (HA's Supervisor) is asked first, and asked again an hour on."""
+    answers = ["192.168.1.1", "192.168.86.1"]
+
+    async def host_dns() -> str | None:
+        return answers.pop(0)
+
+    diag = _diag(dns="10.0.0.53")
+    diag.config.host_dns = host_dns
+    clock = "solentlabs.internet_health_monitor_core.network_diagnostics.monotonic"
+    with patch(clock, return_value=1000.0):
+        first = await diag.run_diagnostics()
+    with patch(clock, return_value=1000.0 + 3600):
+        then = await diag.run_diagnostics()
+    assert (first.dns_server, first.dns_source) == ("192.168.1.1", "host")
+    assert (then.dns_server, then.dns_source) == ("192.168.86.1", "host")
+
+
+async def test_host_dns_reader_without_answer_uses_system() -> None:
+    """A host reader with no answer leaves auto to the system resolver."""
+
+    async def host_dns() -> str | None:
+        return None
+
+    diag = _diag(dns="192.168.1.1")
+    diag.config.host_dns = host_dns
+    result = await diag.run_diagnostics()
+    assert (result.dns_server, result.dns_source) == ("192.168.1.1", "system")
+
+
+async def test_trace_target_follows_dns_change() -> None:
+    """With the reference off, a new public DNS server becomes the trace target."""
+    diag = _diag(dns="1.1.1.1")
+    diag.config.internet_reference = None
+    clock = "solentlabs.internet_health_monitor_core.network_diagnostics.monotonic"
+    with patch(clock, return_value=1000.0):
+        await diag.run_diagnostics()
+    diag._platform.dns = "9.9.9.9"  # type: ignore[attr-defined]
+    with patch(clock, return_value=1000.0 + 3600):
+        result = await diag.run_diagnostics()
+    assert result.trace_target == "9.9.9.9"

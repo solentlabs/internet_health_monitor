@@ -276,7 +276,7 @@ recorder:
 | Sensor | Unit | Counts |
 | -------- | ------ | -------- |
 | Pings sent | pings | Every ping to the gateway, the hops and the internet reference |
-| Traceroutes run | traceroutes | Each hop detection: at start, when the gateway changes, every 10 minutes while hops are missing, and after a cache reset |
+| Traceroutes run | traceroutes | Each hop detection: at start, when the gateway changes, every 10 minutes while hops are missing, every hour once all are known, and after a cache reset |
 | DNS queries sent | queries | Latency probes, reverse lookups of hops, and hop ownership queries |
 | Speed tests run | tests | Every speed test started, failed ones included |
 | Speed test data downloaded, uploaded | MB | Data moved by every speed test, including data a failed test moved before it stopped |
@@ -298,7 +298,7 @@ everything answers, nothing extra runs between polls.
 | Button | Description |
 | -------- | ------------- |
 | Refresh diagnostics | Poll now instead of waiting for the next poll |
-| Reset network cache | Forget the detected gateway, hops, hostnames and DNS server and detect them again. IHM re-detects on its own when the gateway changes or hops are missing; this forces it. Disabled by default |
+| Reset network cache | Forget the detected gateway, hops, hostnames and DNS server and detect them again. IHM re-detects on its own: the gateway every poll, the hops and an auto-detected DNS server every hour and when the gateway changes, missing hops every 10 minutes; this forces it now. Disabled by default |
 | Run speed test | Run one speed test now. A press while a test runs, such as a double click, is ignored and uses none of the allowance. When you press it yourself, a notification gives the result. With a speed test service only |
 
 ## Speed Testing
@@ -353,6 +353,12 @@ M-Lab, a run no person started (an automatic test or an automation)
 counts toward at most 4 a day, and one an automation started waits a
 random time of up to an hour, as M-Lab asks; a run you start yourself
 goes at once.
+
+One test runs at a time. A press, or a run that comes due, while a test
+is running is skipped and uses none of the day's tests or the budget; a
+skipped automatic test is tried the next night. Polls wait for a test to
+end, so the hop and DNS sensors never read the test's own load. Saving
+the options during a test applies them when the test ends.
 
 A failed test makes the speed test sensors unavailable and the button
 shows why; nothing reads 0 because a test failed. The last result
@@ -613,9 +619,11 @@ reporting an outage.
 - **It measures this host's own path.** One entry per Home Assistant; it
   cannot monitor another device's connection.
 - **Containers on Docker Desktop see one hop.** Docker Desktop (Windows or
-  macOS, including WSL2) hides the routers past its own bridge, so hops 2
-  and 3 stay unknown. HA OS, a bridged VM, or Docker with host networking on
-  Linux see the real path.
+  macOS) hides the routers past its own bridge, so hops 2 and 3 stay
+  unknown. Under WSL2's own network every router answers, but the WSL
+  bridge and the routers in your home take hops 1 to 3, so the ISP is past
+  them. HA OS, a bridged VM, or Docker with host networking on Linux see
+  the real path.
 - **Hop 2 is usually, not always, your ISP.** With a second router in
   the home (double NAT, some mesh systems), hop 2 is that router and your
   ISP starts at hop 3. The `address_type` attributes and hop addresses
@@ -682,7 +690,12 @@ then reload the integration. HA OS and the official container include them.
   hops past its own bridge. Run HA on the real network (HA OS, a bridged VM,
   or Docker with host networking on Linux).
 - Some routers do not answer traceroute. While hops are missing, IHM traces
-  again every 10 minutes, so hops that start answering appear on their own.
+  again every 10 minutes, so hops that start answering appear on their own;
+  the log says so once, not on every try.
+- A hop that stops answering is replaced when an hourly trace finds a
+  different router in its place, as after your ISP renumbers or reroutes.
+  A hop that still answers is kept, even when a trace passes a parallel
+  router.
 
 ### Gateway reachable is off, or no gateway is detected
 

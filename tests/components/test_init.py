@@ -50,24 +50,23 @@ def _interface(primary: bool, *nameservers: str, ipv4: bool = True) -> SimpleNam
     return SimpleNamespace(primary=primary, ipv4=v4)
 
 
-# Auto DNS under the Supervisor -> (server, source) passed to Core: the host's own
-# resolver from the Supervisor's network info, not its DNS forwarder (ARCHITECTURE.md
-# § One Poll). Otherwise auto is left to Core, which reports the source itself (None).
+# Auto DNS under the Supervisor -> what Core is given to read the host's DNS server with:
+# the host's own resolver from the Supervisor's network info, not its DNS forwarder
+# (ARCHITECTURE.md § One Poll), asked again on each read so a DHCP change is followed.
+# None: no reader, so auto is left to Core's system resolver, or a chosen server is fixed.
 ROUTER = [_interface(True, "192.168.1.1", "192.168.1.2")]
 SECOND = [_interface(False, "10.0.0.1"), _interface(True, "192.168.1.1")]
 NO_IPV4 = [_interface(True, ipv4=False)]
-HOST = ("192.168.1.1", "host")
-CORE = ("auto", None)
+NO_READER = "no reader"
 # fmt: off
-SUPERVISOR_DNS_CASES: list[tuple[str, bool, dict[str, Any], Any, tuple[str, str | None]]] = [
-    # (description,               supervisor, options,                    network info,            expected)
-    ("not a Supervisor install",  False, {},                              ROUTER,                  CORE),
-    ("primary's first server",    True,  {},                              ROUTER,                  HOST),
-    ("primary listed second",     True,  {},                              SECOND,                  HOST),
-    ("primary has no servers",    True,  {},                              [_interface(True)],      CORE),
-    ("primary has no IPv4",       True,  {},                              NO_IPV4,                 CORE),
-    ("Supervisor error",          True,  {},                              SupervisorError("down"), CORE),
-    ("chosen server kept",        True,  {CONF_DNS_SERVER: "quad9"},      ROUTER,                  ("9.9.9.9", None)),
+SUPERVISOR_DNS_CASES: list[tuple[str, bool, dict[str, Any], Any, str | None]] = [
+    # (description,               supervisor, options,                    network info,            reader answers)
+    ("not a Supervisor install",  False, {},                              ROUTER,                  NO_READER),
+    ("primary's first server",    True,  {},                              ROUTER,                  "192.168.1.1"),
+    ("primary listed second",     True,  {},                              SECOND,                  "192.168.1.1"),
+    ("primary has no servers",    True,  {},                              [_interface(True)],      None),
+    ("primary has no IPv4",       True,  {},                              NO_IPV4,                 None),
+    ("Supervisor error",          True,  {},                              SupervisorError("down"), None),
 ]
 # fmt: on
 
@@ -114,6 +113,16 @@ async def test_options_reach_core(
     assert (config.dns_server, config.ping_count, config.hop_ownership) == expected
 
 
+def _supervisor(network: Any) -> SimpleNamespace:
+    """A Supervisor client whose network info returns, or raises, *network*."""
+    info = (
+        AsyncMock(side_effect=network)
+        if isinstance(network, Exception)
+        else AsyncMock(return_value=SimpleNamespace(interfaces=network))
+    )
+    return SimpleNamespace(network=SimpleNamespace(info=info))
+
+
 @pytest.mark.parametrize(
     ("description", "supervisor", "options", "network", "expected"),
     SUPERVISOR_DNS_CASES,
@@ -125,22 +134,47 @@ async def test_auto_dns_under_supervisor(
     supervisor: bool,
     options: dict[str, Any],
     network: Any,
-    expected: tuple[str, str | None],
+    expected: str | None,
 ) -> None:
     """Auto times the host's resolver, which the Supervisor reports, not its own forwarder."""
-    info = (
-        AsyncMock(side_effect=network)
-        if isinstance(network, Exception)
-        else AsyncMock(return_value=SimpleNamespace(interfaces=network))
-    )
-    client = SimpleNamespace(network=SimpleNamespace(info=info))
     with (
         patch("custom_components.internet_health_monitor.is_hassio", return_value=supervisor),
-        patch("custom_components.internet_health_monitor.get_supervisor_client", return_value=client),
+        patch("custom_components.internet_health_monitor.get_supervisor_client", return_value=_supervisor(network)),
     ):
         entry = await setup_entry(**options)
+        config = entry.runtime_data.diagnostics.config
+        assert config.dns_server == "auto"
+        if expected == NO_READER:
+            assert config.host_dns is None
+        else:
+            assert config.host_dns is not None
+            assert await config.host_dns() == expected
+
+
+async def test_chosen_dns_has_no_reader(setup_entry: SetupEntry) -> None:
+    """A chosen server is timed as chosen, never replaced by the host's."""
+    with (
+        patch("custom_components.internet_health_monitor.is_hassio", return_value=True),
+        patch("custom_components.internet_health_monitor.get_supervisor_client", return_value=_supervisor(ROUTER)),
+    ):
+        entry = await setup_entry(**{CONF_DNS_SERVER: "quad9"})
     config = entry.runtime_data.diagnostics.config
-    assert (config.dns_server, config.dns_source) == expected
+    assert config.dns_server == "9.9.9.9"
+
+
+async def test_supervisor_asked_again_on_each_read(setup_entry: SetupEntry) -> None:
+    """Each read asks the Supervisor again, so a DHCP change reaches Core."""
+    client = _supervisor(ROUTER)
+    with (
+        patch("custom_components.internet_health_monitor.is_hassio", return_value=True),
+        patch("custom_components.internet_health_monitor.get_supervisor_client", return_value=client),
+    ):
+        entry = await setup_entry()
+        host_dns = entry.runtime_data.diagnostics.config.host_dns
+        assert host_dns is not None
+        assert await host_dns() == "192.168.1.1"
+        client.network.info.return_value = SimpleNamespace(interfaces=[_interface(True, "192.168.86.1")])
+        assert await host_dns() == "192.168.86.1"
 
 
 async def test_missing_tools_is_a_setup_error(setup_entry: SetupEntry) -> None:

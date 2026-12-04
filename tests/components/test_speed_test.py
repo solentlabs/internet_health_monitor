@@ -696,26 +696,141 @@ async def test_unload_cancels_every_waiting_mlab_run(
     assert speed_test.call_count == 1  # A never runs after unload
 
 
-async def test_speed_test_in_flight_at_unload(
+async def test_unload_waits_for_a_running_test(
     hass: HomeAssistant, setup_entry: SetupEntry, speed_test: AsyncMock
 ) -> None:
-    """A test that finishes after the entry unloaded neither crashes nor counts its data again."""
+    """A reload during a test waits for it to end, so its data reaches the totals and no second test overlaps it."""
     entry = await setup_entry(**CLOUDFLARE)
+    release = await _hold(speed_test)
+    usage = entry.runtime_data.coordinator.usage
+    press = hass.async_create_task(_press(hass, entry))
+    await _started(speed_test)
+    unload = hass.async_create_task(hass.config_entries.async_unload(entry.entry_id))
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert not unload.done()  # held until the test ends
+    release.set()
+    await press
+    assert await unload
+    assert usage.totals.downloaded_mb == RESULT.downloaded_mb
+
+
+async def test_unload_stops_waiting_at_the_test_timeout(
+    hass: HomeAssistant, setup_entry: SetupEntry, speed_test: AsyncMock
+) -> None:
+    """A test that outlives its own timeout does not hold the unload longer."""
+    entry = await setup_entry(**CLOUDFLARE)
+    release = await _hold(speed_test)
+    press = hass.async_create_task(_press(hass, entry))
+    await _started(speed_test)
+    with patch("custom_components.internet_health_monitor.coordinator.SPEED_TEST_UNLOAD_WAIT_S", 0.01):
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    release.set()
+    await press
+
+
+async def _hold(speed_test: AsyncMock) -> asyncio.Event:
+    """Make the scripted test run until the returned event is set."""
     release = asyncio.Event()
 
-    async def slow_test(*_: Any, **__: Any) -> SpeedTestResult:
+    async def slow(*_: Any, **__: Any) -> SpeedTestResult:
         await release.wait()
         return RESULT
 
-    speed_test.side_effect = slow_test
-    usage = entry.runtime_data.coordinator.usage
+    speed_test.side_effect = slow
+    return release
+
+
+async def _started(speed_test: AsyncMock) -> None:
+    """Wait until the scripted test is running."""
+    while speed_test.call_count == 0:
+        await asyncio.sleep(0)
+
+
+async def test_automatic_test_skipped_while_a_test_runs(
+    hass: HomeAssistant,
+    setup_entry: SetupEntry,
+    speed_test: AsyncMock,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The automatic test, due while another test runs, is skipped uncharged and tried the next night."""
+    freezer.move_to(_local("2026-11-20 00:30:00"))
+    with patch(OFFSET, return_value=3600):
+        entry = await setup_entry(**AUTOMATIC, **{CONF_SPEED_TEST_DAILY_LIMIT: 2})
+        release = await _hold(speed_test)
+        press = hass.async_create_task(_press(hass, entry))
+        await _started(speed_test)
+        freezer.move_to(_local("2026-11-20 02:00:01"))
+        async_fire_time_changed(hass)
+        for _ in range(20):
+            await asyncio.sleep(0)
+        release.set()
+        await press
+        await hass.async_block_till_done()
+        assert speed_test.call_count == 1
+        assert "Automatic speed test skipped: a speed test is already running" in caplog.text
+        assert entry.runtime_data.coordinator.usage.totals.speed_tests == 1
+        speed_test.side_effect = None
+        await _press(hass, entry)  # the skipped run used none of the 2 a day
+        await _tick(hass, freezer, "2026-11-21 02:00:01")
+    assert speed_test.call_count == 3
+
+
+async def test_skipped_waiting_run_gives_back_its_charge(
+    hass: HomeAssistant, setup_entry: SetupEntry, speed_test: AsyncMock
+) -> None:
+    """A waiting M-Lab run skipped because a test is running leaves the day's count and the totals as they were."""
+    entry = await setup_entry(**{**MLAB, CONF_SPEED_TEST_DAILY_LIMIT: 2})
+    with patch(WAIT, return_value=100.0):
+        await _press(hass, entry, by_person=False)  # waits 100 s
+    release = await _hold(speed_test)
     press = hass.async_create_task(_press(hass, entry))
-    await asyncio.sleep(0.01)
-    assert await hass.config_entries.async_unload(entry.entry_id)
+    await _started(speed_test)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=101))
+    for _ in range(20):
+        await asyncio.sleep(0)
     release.set()
     await press
     await hass.async_block_till_done()
-    assert usage.totals.downloaded_mb == 0.0
+    assert speed_test.call_count == 1
+    assert entry.runtime_data.coordinator.usage.totals.speed_tests == 1
+    speed_test.side_effect = None
+    await _press(hass, entry)  # the second of 2 a day: the skipped run is not counted
+    assert speed_test.call_count == 2
+
+
+async def test_waiting_run_dropped_by_a_restart_is_not_charged(
+    hass: HomeAssistant, setup_entry: SetupEntry, speed_test: AsyncMock
+) -> None:
+    """A wait does not survive a reload, and neither does its charge."""
+    entry = await setup_entry(**{**MLAB, CONF_SPEED_TEST_DAILY_LIMIT: 1})
+    with patch(WAIT, return_value=600.0):
+        await _press(hass, entry, by_person=False)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await _press(hass, entry)  # the one test a day: the dropped run is not counted
+    speed_test.assert_called_once()
+    assert entry.runtime_data.coordinator.usage.totals.speed_tests == 1
+
+
+async def test_poll_waits_for_a_running_test(
+    hass: HomeAssistant, setup_entry: SetupEntry, speed_test: AsyncMock, poll: AsyncMock
+) -> None:
+    """A poll due during a test runs when it ends, so it measures the connection, not the test's load."""
+    entry = await setup_entry(**CLOUDFLARE)
+    polls = poll.call_count
+    release = await _hold(speed_test)
+    press = hass.async_create_task(_press(hass, entry))
+    await _started(speed_test)
+    refresh = hass.async_create_task(entry.runtime_data.coordinator.async_refresh())
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert poll.call_count == polls
+    release.set()
+    await press
+    await refresh
+    assert poll.call_count == polls + 1
 
 
 async def test_waiting_run_uses_the_limit_it_reserved(
