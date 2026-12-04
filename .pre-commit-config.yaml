@@ -33,27 +33,6 @@ repos:
         stages: [commit-msg]
         additional_dependencies: ["@commitlint/config-conventional"]
 
-  # Type checking with mypy
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.4.1
-    hooks:
-      - id: mypy
-        # custom_components/ has no __init__.py; without explicit bases mypy
-        # names each file twice (internet_health_monitor.* and
-        # custom_components.internet_health_monitor.*) and stops.
-        args:
-          [
-            --ignore-missing-imports,
-            --explicit-package-bases,
-            --follow-imports=silent,
-          ]
-        additional_dependencies:
-          - pytest-socket
-        # HA-free core only, as CMM does: this isolated env has no
-        # homeassistant, so HA types would read as Any. The HA layer is
-        # type-checked from a venv with HA installed (make type-check).
-        files: ^packages/internet_health_monitor_core/solentlabs/.*\.py$
-
   # General file checks
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -71,6 +50,10 @@ repos:
       - id: check-case-conflict
       - id: mixed-line-ending
         args: ["--fix=lf"]
+      - id: debug-statements
+      - id: check-ast
+      - id: check-builtin-literals
+      - id: check-docstring-first
 
   # Shell script formatting
   - repo: https://github.com/scop/pre-commit-shfmt
@@ -85,15 +68,6 @@ repos:
     hooks:
       - id: prettier
         types: [yaml]
-
-  # Python-specific checks
-  - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v6.0.0
-    hooks:
-      - id: debug-statements
-      - id: check-ast
-      - id: check-builtin-literals
-      - id: check-docstring-first
 
   # CI's checks the hooks above leave out, run from the project's virtual environments and
   # the same commands as CI (Makefile). Each commit: the changed files'

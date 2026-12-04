@@ -149,28 +149,6 @@
       "detail": "Check formatting without making changes"
     },
     {
-      "label": "Validate (Pre-commit)",
-      "type": "shell",
-      "command": "python",
-      "args": [
-        "scripts/dev/validate.py"
-      ],
-      "windows": {
-        "command": "python",
-        "args": [
-          "scripts\\dev\\validate.py"
-        ]
-      },
-      "group": "test",
-      "presentation": {
-        "reveal": "always",
-        "panel": "dedicated",
-        "clear": true
-      },
-      "problemMatcher": [],
-      "detail": "Run all validation checks (lint + format)"
-    },
-    {
       "label": "🐳 Check Docker Status",
       "type": "shell",
       "command": "python3 ${workspaceFolder}/scripts/dev/check-docker.py",
@@ -306,22 +284,6 @@
       },
       "problemMatcher": [],
       "detail": "Show detailed info about what's using port 8123"
-    },
-    {
-      "label": "Docker: Build Image",
-      "type": "shell",
-      "command": "docker build -t internet-health-monitor .",
-      "dependsOn": [
-        "🐳 Check Docker Status"
-      ],
-      "group": "build",
-      "presentation": {
-        "reveal": "always",
-        "panel": "dedicated",
-        "clear": true
-      },
-      "problemMatcher": [],
-      "detail": "Build Docker image for the component"
     },
     {
       "label": "Docker: Run Tests in Container",

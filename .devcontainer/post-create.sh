@@ -7,16 +7,6 @@ set -e
 echo "📦 Installing Python dependencies..."
 pip install --root-user-action=ignore -r requirements-dev.txt
 
-echo "📦 Installing pre-commit..."
-pip install --root-user-action=ignore pre-commit
-
-echo "📦 Installing pre-commit hooks..."
-pre-commit install --hook-type pre-commit --hook-type commit-msg || true
-
-echo ""
-echo "✅ Dev environment ready!"
-echo ""
-echo "📖 Quick Start:"
-echo "  • Run tests: Ctrl+Shift+P → 'Tasks: Run Task' → 'Run All Tests'"
-echo "  • View all tasks: Ctrl+Shift+P → 'Tasks: Run Task'"
-echo ""
+# No git hooks here: .git is shared with the host, whose hooks run tools
+# from its .venv. Commit from Local mode (docs/GETTING_STARTED.md).
+echo "✅ Dev environment ready! Ctrl+Shift+P → 'Tasks: Run Task' lists the tasks."
