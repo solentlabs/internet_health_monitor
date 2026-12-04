@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1b2] - 2026-12-04
+
 ### Fixed
 
 - Hops follow a change on your ISP's side. IHM traces the route again
