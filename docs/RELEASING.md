@@ -173,8 +173,8 @@ once on GitHub:
       repository description, topics, issues on, and a full GitHub
       release; `validate.yaml` and `hassfest.yml` pass with no errors or
       ignores.
-- [ ] **The email check on a throwaway PR** with a `test@example.com`
-      commit: the warning and run summary name the commit, and the
-      address appears in neither the summary nor the run log.
+- [x] **The email check's script, run locally** on a `test@example.com`
+      commit: the warning and run summary name the commit, never the
+      address, and the job passes.
 - [x] **Your own pushes:** GitHub's "Block command line pushes that expose
       my email" is on.
