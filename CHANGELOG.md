@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Hops follow a change on your ISP's side. IHM traces the route again
+  every hour, and replaces a hop that stopped answering when a trace
+  finds a different router in its place. Before, the old address was
+  pinged until a restart, reading as 100% loss.
+- The hop lines in the log appear when the hops change, not on every
+  retry. Where a router never answers traceroute, the log got a line
+  every 10 minutes.
+- With DNS server on Auto, IHM follows a new DNS server from your router:
+  it reads the host's server again every hour and when the gateway
+  changes. Before, a new router or DHCP change left DNS failing and
+  Internet reachable off until a restart.
+- One speed test runs at a time. The automatic test, or a waiting M-Lab
+  run, that comes due during another test is skipped and not charged.
+  A waiting M-Lab run that a restart drops no longer counts against the
+  day's tests or the budget.
+- Polls wait for a running speed test to end, so the hop, internet and
+  DNS sensors no longer read the test's own load.
+- Reloading IHM during a speed test, as saving its options does, waits
+  for the test to end, so its data reaches the usage totals and a
+  second test cannot start alongside it.
+
 ## [0.3.1b1] - 2026-12-03
 
 ### Fixed

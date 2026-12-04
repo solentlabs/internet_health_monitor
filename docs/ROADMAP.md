@@ -87,8 +87,9 @@ Monitor is the reference for how each is done.
 ### Phase 2: Multi-Hop & Polish
 
 - [x] Multi-hop: hops 1 to 3, each with latency, jitter and loss sensors;
-      hop IPs cached; re-traced when the gateway changes and every 10
-      minutes while hops are missing
+      hop IPs cached; re-traced when the gateway changes, every 10
+      minutes while hops are missing, and hourly to follow an ISP path
+      change
 - [x] Internet reference: a fourth ping target past the ISP (ADR-015)
 - [x] Binary sensors (gateway reachable, internet reachable)
 - [x] Solent Labs branding in device info and integration icon

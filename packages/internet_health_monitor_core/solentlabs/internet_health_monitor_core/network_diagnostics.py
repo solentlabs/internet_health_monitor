@@ -19,6 +19,7 @@ import ipaddress
 import logging
 import socket
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from time import monotonic
 from typing import Any, Literal
@@ -31,6 +32,7 @@ from .timing import (
     DEFAULT_DNS_TIMEOUT,
     DEFAULT_PING_COUNT,
     DEFAULT_PING_TIMEOUT,
+    PATH_RECHECK_S,
     REVERSE_DNS_TIMEOUT_S,
     TRACE_RETRY_S,
 )
@@ -286,6 +288,8 @@ class NetworkDiagnosticsConfig:
     dns_server: str = DEFAULT_DNS_SERVER
     # Set by a caller that resolved dns_server itself from the host's settings ("host")
     dns_source: DnsSource | None = None
+    # A host's own way to read its DNS server (HA's Supervisor); auto asks it before the system resolver
+    host_dns: Callable[[], Awaitable[str | None]] | None = None
     dns_timeout: int = DEFAULT_DNS_TIMEOUT
     # Opt-in: send public hop IPs to Team Cymru to learn their owner (ADR-006)
     hop_ownership: bool = False
@@ -334,9 +338,12 @@ class NetworkDiagnostics:
         # Gateway: read every poll, so a router that comes up late or changes is noticed
         self._gateway_ip: str | None = None
 
-        # Hop info (hop_number -> ip); traced again every TRACE_RETRY_S while incomplete
+        # Hop info (hop_number -> ip); traced again every TRACE_RETRY_S while incomplete,
+        # every PATH_RECHECK_S once complete
         self._hop_ips: dict[int, str] = {}
         self._last_trace: float | None = None  # monotonic time of the last traceroute
+        self._no_hops_logged = False  # "No hops detected" is a warning once, not per retry
+        self._hop_answered: dict[int, bool] = {}  # whether each known hop answered the last poll
 
         # Cached reverse DNS names (hop_number -> hostname)
         self._hop_hostnames: dict[int, str] = {}
@@ -350,6 +357,7 @@ class NetworkDiagnostics:
         self._dns_server: str | None = None
         self._dns_source: DnsSource | None = None
         self._dns_server_resolved = False
+        self._last_dns_read: float | None = None  # monotonic time auto last read the host's server
 
         # Trace target - resolved lazily based on DNS server
         self._trace_target: str | None = None
@@ -363,16 +371,15 @@ class NetworkDiagnostics:
         return self._platform
 
     async def _resolve_dns_server(self) -> tuple[str, DnsSource]:
-        """Return the DNS server to time and where it came from; auto reads the system resolver."""
+        """Return the DNS server to time and where it came from; auto asks the host, then the system resolver."""
         if self.config.dns_server == "auto":
+            if self.config.host_dns:
+                host = await self.config.host_dns()
+                if host and is_ip(host):
+                    return host, "host"
             detected = await self._platform.system_dns()
             if detected:
-                _LOGGER.info("Using system DNS server: %s", detected)
                 return detected, "system"
-            _LOGGER.warning(
-                "Could not detect system DNS, falling back to %s",
-                FALLBACK_DNS_SERVER,
-            )
             return FALLBACK_DNS_SERVER, "fallback"
         if not is_ip(self.config.dns_server):  # it also becomes a traceroute target
             _LOGGER.warning("DNS server %r is not an IP address; using %s", self.config.dns_server, FALLBACK_DNS_SERVER)
@@ -426,13 +433,11 @@ class NetworkDiagnostics:
         Returns:
             NetworkDiagnosticsResult with all metrics.
         """
-        # Resolve DNS server lazily on first run (to avoid blocking I/O in __init__)
-        if not self._dns_server_resolved:
-            self._dns_server, self._dns_source = await self._resolve_dns_server()
-            self._trace_target = self._resolve_trace_target()
-            self._dns_server_resolved = True
-
-        await self._refresh_path()
+        # The DNS server is read on the first poll, not in __init__ (no blocking I/O there)
+        gateway_changed = await self._refresh_gateway()
+        if self._dns_read_due(gateway_changed):
+            await self._read_dns_server()
+        await self._refresh_hops()
 
         # Look up hop hostnames on first run (or after a cache reset)
         if self._hop_ips and not self._hostnames_collected:
@@ -472,6 +477,7 @@ class NetworkDiagnostics:
             hops_result: list[HopInfo] = []
         else:
             hops_result = results[1]
+        self._hop_answered = {h.hop_number: h.reachable for h in hops_result}
 
         # Handle DNS result
         if isinstance(results[2], BaseException):
@@ -534,49 +540,102 @@ class NetworkDiagnostics:
         """Return empty hops list."""
         return []
 
-    async def _refresh_path(self) -> None:
-        """Read the gateway (local and cheap) every poll; trace until all hops are known.
-
-        A new gateway means a new path, so its hops are traced again. Missing hops
-        are retried every TRACE_RETRY_S: after a power cut the host often boots
-        before the router or modem is ready.
-        """
+    async def _refresh_gateway(self) -> bool:
+        """Read the gateway (local and cheap) every poll; a new one means a new path, traced again."""
         gateway = await self._platform.default_gateway()
-        if gateway != self._gateway_ip:
-            if self._gateway_ip is None:
-                _LOGGER.info("Gateway found: %s", gateway)
-            elif gateway is None:
-                _LOGGER.info("Gateway lost (was %s)", self._gateway_ip)
-            else:
-                _LOGGER.info("Gateway is now %s (was %s)", gateway, self._gateway_ip)
-            self._gateway_ip = gateway
-            self.reset_hops()
-        if self._gateway_ip and len(self._hop_ips) < NUM_HOPS and self._trace_due():
-            hops = await self._detect_hops()
-            if hops != self._hop_ips:
-                self._hop_ips = hops
-                self._hop_hostnames, self._hop_owners, self._hostnames_collected = {}, {}, False
+        if gateway == self._gateway_ip:
+            return False
+        if self._gateway_ip is None:
+            _LOGGER.info("Gateway found: %s", gateway)
+        elif gateway is None:
+            _LOGGER.info("Gateway lost (was %s)", self._gateway_ip)
+        else:
+            _LOGGER.info("Gateway is now %s (was %s)", gateway, self._gateway_ip)
+        self._gateway_ip = gateway
+        self.reset_hops()
+        return True
+
+    def _dns_read_due(self, gateway_changed: bool) -> bool:
+        """First poll; then, for auto only, a new gateway or PATH_RECHECK_S since the last read."""
+        if not self._dns_server_resolved:
+            return True
+        if self.config.dns_server != DEFAULT_DNS_SERVER:
+            return False
+        return gateway_changed or self._last_dns_read is None or monotonic() - self._last_dns_read >= PATH_RECHECK_S
+
+    async def _read_dns_server(self) -> None:
+        """Read the DNS server to time; after the first read, only a server found changes it."""
+        server, source = await self._resolve_dns_server()
+        self._last_dns_read = monotonic()
+        if not self._dns_server_resolved:
+            if source == "fallback":
+                _LOGGER.warning("Could not detect system DNS, falling back to %s", server)
+            elif source == "host":
+                _LOGGER.info("Using the host's DNS server %s", server)
+            elif source == "system":
+                _LOGGER.info("Using system DNS server: %s", server)
+            self._dns_server_resolved = True
+        elif source == "fallback" or server == self._dns_server:
+            _LOGGER.debug("DNS server re-read: keeping %s", self._dns_server)
+            return
+        else:
+            _LOGGER.info("DNS server is now %s (was %s)", server, self._dns_server)
+        self._dns_server, self._dns_source = server, source
+        self._trace_target = self._resolve_trace_target()
+
+    async def _refresh_hops(self) -> None:
+        """Trace while hops are missing (after a power cut the host often boots before the modem
+        is ready), and once complete, again every PATH_RECHECK_S in case the ISP side changed.
+        """
+        if self._gateway_ip and self._trace_due():
+            self._update_hops(await self._detect_hops())
 
     def _trace_due(self) -> bool:
-        """No trace yet for this gateway, or TRACE_RETRY_S since the last one."""
-        return self._last_trace is None or monotonic() - self._last_trace >= TRACE_RETRY_S
+        """No trace yet for this gateway, or the retry or recheck interval since the last one."""
+        interval = TRACE_RETRY_S if len(self._hop_ips) < NUM_HOPS else PATH_RECHECK_S
+        return self._last_trace is None or monotonic() - self._last_trace >= interval
 
     async def _detect_hops(self) -> dict[int, str]:
         """Trace hops 1 to NUM_HOPS toward the trace target."""
-        trace_target = self._trace_target or DEFAULT_TRACE_TARGET
         self.counts.traceroutes += 1
         self._last_trace = monotonic()
-        hops = await self._platform.trace(trace_target, NUM_HOPS)
-        if hops:
+        return await self._platform.trace(self._trace_target or DEFAULT_TRACE_TARGET, NUM_HOPS)
+
+    def _update_hops(self, hops: dict[int, str]) -> None:
+        """Fill missing hops, and replace a known one only if it stopped answering; log a change, not a trace.
+
+        A known hop that still answers is kept: an ISP that spreads traffic over parallel
+        routers returns a different one per trace. A failed or partial trace changes nothing.
+        """
+        target = self._trace_target or DEFAULT_TRACE_TARGET
+        if not hops:
+            if not self._hop_ips and not self._no_hops_logged:
+                _LOGGER.warning("No hops detected toward %s; retrying every %d s", target, TRACE_RETRY_S)
+                self._no_hops_logged = True
+            else:
+                _LOGGER.debug("No hops detected toward %s; keeping the known hops", target)
+            return
+        changed = {
+            k: v for k, v in sorted(hops.items()) if self._hop_ips.get(k) != v and not self._hop_answered.get(k, False)
+        }
+        if not changed:
+            _LOGGER.debug("Hops toward %s unchanged", target)
+            return
+        if self._hop_ips:
+            _LOGGER.info(
+                "Hops changed toward %s: %s",
+                target,
+                ", ".join(f"hop{k}={v} (was {self._hop_ips.get(k, 'none')})" for k, v in changed.items()),
+            )
+        else:
             _LOGGER.info(
                 "Detected %d hops to %s: %s",
                 len(hops),
-                trace_target,
+                target,
                 ", ".join(f"hop{k}={v}" for k, v in sorted(hops.items())),
             )
-        else:
-            _LOGGER.warning("No hops detected toward %s; retrying in %d s", trace_target, TRACE_RETRY_S)
-        return hops
+        self._hop_ips = {**self._hop_ips, **changed}
+        self._hop_hostnames, self._hop_owners, self._hostnames_collected = {}, {}, False
 
     async def _check_all_hops(self) -> list[HopInfo]:
         """Ping all detected hops and collect latency info.
@@ -739,7 +798,9 @@ class NetworkDiagnostics:
         Call this if you suspect the network configuration has changed.
         """
         self._hop_ips = {}
+        self._hop_answered = {}
         self._last_trace = None
+        self._no_hops_logged = False
 
     def detection_state(self) -> dict[str, Any]:
         """What has been detected and cached, for troubleshooting output."""

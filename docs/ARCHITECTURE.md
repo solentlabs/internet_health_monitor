@@ -69,8 +69,8 @@ scheduling. It contains no measurement logic.
 
 | File | Role |
 | ------ | ------ |
-| `__init__.py` | Builds `NetworkDiagnostics` from the entry's options; with DNS server on auto under the Supervisor, passes the host's own DNS server (§ One Poll). Fails setup with a translated error on an unsupported OS or when `ip` or `ping` is missing; a failed first poll retries. Stores runtime data on `entry.runtime_data`. The options flow and Reconfigure reload the entry. |
-| `coordinator.py` | `InternetHealthCoordinator` polls every `POLL_INTERVAL_S` (60 s, from Core's `timing.py`; ADR-007). `SpeedTestCoordinator` runs a speed test when the button is pressed and, with automatic tests on, overnight at the spacing Core's `data_plan.py` derives from the budget; sizes each test's data limit (automatic from the last result, or the user's); enforces the data limit, daily limit, 30-day data budget and M-Lab's automated-client rules; and stores each run's time and data, the last automatic test and the last result (HA storage `internet_health_monitor.speed_test`). Also the typed config entry and runtime data. |
+| `__init__.py` | Builds `NetworkDiagnostics` from the entry's options; with DNS server on auto under the Supervisor, passes a reader that asks the Supervisor for the host's own DNS server (§ One Poll). Unload waits for a running speed test, up to its timeout, then writes the usage totals. Fails setup with a translated error on an unsupported OS or when `ip` or `ping` is missing; a failed first poll retries. Stores runtime data on `entry.runtime_data`. The options flow and Reconfigure reload the entry. |
+| `coordinator.py` | `InternetHealthCoordinator` polls every `POLL_INTERVAL_S` (60 s, from Core's `timing.py`; ADR-007). `SpeedTestCoordinator` runs a speed test when the button is pressed and, with automatic tests on, overnight at the spacing Core's `data_plan.py` derives from the budget; sizes each test's data limit (automatic from the last result, or the user's); enforces the data limit, daily limit, 30-day data budget and M-Lab's automated-client rules; runs one test at a time (a press, a waiting M-Lab run or the automatic test that comes due during one is skipped and not charged; a run still waiting at a restart is dropped from the stored runs); and stores each run's time and data, the last automatic test and the last result (HA storage `internet_health_monitor.speed_test`). Also the typed config entry and runtime data. |
 | `entity.py` | `InternetHealthEntity`: unique id and the entry's single service device, shared by every entity. |
 | `config_flow.py` | Setup and options, two screens: `build_schema` (DNS server, pings per target 1 to 10, internet reference, each list with a Custom address choice that takes the box below it, any other choice ignoring the box, hop ownership, usage totals, speed test service), then, with a service chosen, `build_speed_test_schema` (automatic tests, data limit with 0 for automatic, daily test limit, data budget), with the working shown from the last result and a data limit no test could use refused; an M-Lab consent step. One entry per HA. |
 | `sensor.py` | Per hop (1 to 3), and for the internet reference when set: latency, jitter, packet loss. Plus DNS latency and, with a service chosen, six speed test readings, `state_class: measurement` only with the Long-term statistics option on (ADR-013). Usage totals: no `state_class`, so no long-term statistics. Diagnostic enums: Connection type (Core's host environment) and Install type (HA's own `system_info`). |
@@ -87,7 +87,10 @@ scheduling. It contains no measurement logic.
 
 ## One Poll
 
-1. **First run only:** resolve the DNS server and note its source,
+1. **Every poll:** read the gateway (`ip route`); a new one is logged
+   and its hops traced again.
+2. **First run, then for auto on a new gateway or every
+   `PATH_RECHECK_S` (an hour):** resolve the DNS server and note its source,
    which the DNS latency sensor and diagnostics report as `dns_source`:
    the chosen server (`chosen`); with auto under the Supervisor, the
    primary interface's first IPv4 nameserver from the Supervisor's
@@ -96,15 +99,25 @@ scheduling. It contains no measurement logic.
    (`system`), which may itself be a local relay such as Docker's
    127.0.0.11 or systemd-resolved's 127.0.0.53
    ([REFERENCES.md § R26](REFERENCES.md#r26-local-dns-relays)); fallback
-   `1.1.1.1` (`fallback`). Pick the traceroute target: the internet
-   reference when set (ADR-015), else the DNS server if it is a public
-   IPv4 address, else `8.8.8.8` (ADR-014).
-2. **Until cached:** detect the gateway (`ip route`), then hops 1 to 3
-   (`traceroute -n -q 1 -w 2 -m 3 <target>`).
-3. **Once, after hops are known:** look up each hop's hostname by
+   `1.1.1.1` (`fallback`). A later read that finds a different server
+   switches to it with one INFO line; one that finds none keeps the
+   server. Pick the traceroute target: the internet reference when set
+   (ADR-015), else the DNS server if it is a public IPv4 address, else
+   `8.8.8.8` (ADR-014).
+3. **Hops 1 to 3** (`traceroute -n -q 1 -w 2 -m 3 <target>`): traced
+   every `TRACE_RETRY_S` (10 minutes) while any is missing, every
+   `PATH_RECHECK_S` (an hour) once all are known. A trace fills a
+   missing hop, and replaces a known one only when it gave no reply in
+   the last poll: an ISP that spreads traffic over parallel routers
+   returns a different one per trace while the known one still answers.
+   A failed or partial trace changes nothing. A change is logged once,
+   with the old address; no hops at all, one WARNING.
+4. **Once, after hops are known:** look up each hop's hostname by
    reverse DNS and detect the host environment (container, connection
    type).
-4. **Every poll, in parallel:** ping the gateway, ping each hop, ping
+5. **Every poll, in parallel** (a poll due during a speed test waits
+   for it to end, so it measures the connection, not the test's load):
+   ping the gateway, ping each hop, ping
    the internet reference (a public IPv4 address, Cloudflare's 1.1.1.1
    by default, or none: ADR-015), query DNS. The DNS query is one UDP message Core builds itself (RFC 1035,
    [REFERENCES.md § R14](REFERENCES.md#r14-dns-message-format)), sent to the
@@ -113,7 +126,7 @@ scheduling. It contains no measurement logic.
    NXDOMAIN, measured on a worker thread so time the event loop spends
    elsewhere is not counted (ADR-019). Same on every OS, no `dig` needed. Each target gets `ping_count` single pings (`ping -c 1`), run one
    after another.
-5. Latency is the round-trip time `ping` itself reports, read from its
+6. Latency is the round-trip time `ping` itself reports, read from its
    min/avg/max summary line in both iputils and BusyBox formats. It is
    never timed from outside the process, which would add process start-up
    to every reading. Sources: RFC 2681, iputils `ping(8)` and HA core's
@@ -142,9 +155,11 @@ so detection runs again on the next poll.
 namespace. Under Docker Desktop (the local test setup), hop 1 is the
 Docker bridge and nothing beyond it answers traceroute; ICMP traceroute
 reaches the destination at the next hop, so the router and ISP hops are
-never visible (observed 2026-11-18). Hops 2 and 3 need HA on the real
-network: HA OS, a bridged VM, or a container with host networking on a
-Linux host.
+never visible (observed 2026-11-18). WSL2's own NAT network hides
+nothing: every router answers (observed 2026-12-04), but the WSL bridge
+and the routers in the home take hops 1 to 3, so the ISP is past them.
+Hops 2 and 3 are the ISP only with HA on the real network: HA OS, a
+bridged VM, or a container with host networking on a Linux host.
 
 ## Data Leaving the Host
 
@@ -176,7 +191,7 @@ attach, and HA's system log holds only warnings and errors.
   loggers to INFO unless it already has a level, so the download carries
   history even when HA's default level is WARNING; a level the user sets
   in `logger:` or turns on with debug logging wins. INFO lines go to
-  HA's log too: a few at setup, then one per gateway or route change or
+  HA's log too: a few at setup, then one per gateway, hop or DNS server change or
   skipped automatic test.
 - **Redacted** (HA asks that location and personal data stay out,
   [REFERENCES.md § R24](REFERENCES.md#r24-addresses-that-place-no-one)):

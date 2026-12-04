@@ -65,7 +65,7 @@ class UsageTracker:
         self._store.async_delay_save(self.totals.to_dict, self._save_at - now)
 
     def add_speed_test_run(self) -> None:
-        """Count one accepted speed test."""
+        """Count one speed test that started, completed or not."""
         self.totals.speed_tests += 1
         self._save_now()
 
