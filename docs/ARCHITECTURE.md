@@ -1,7 +1,7 @@
 # Architecture
 
 How Internet Health Monitor (IHM) is put together, for someone reading
-the code for the first time. Features and phases:
+the code for the first time. Scope and non-goals:
 [ROADMAP.md](ROADMAP.md). Decisions: [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md).
 Use cases: [USE_CASES.md](USE_CASES.md).
 
@@ -204,7 +204,7 @@ attach, and HA's system log holds only warnings and errors.
 
 ## Security
 
-Reviewed 2026-11-19 (ROADMAP Phase 5); `packages/internet_health_monitor_core/tests/test_security.py` holds each guarantee.
+Reviewed 2026-11-19; `packages/internet_health_monitor_core/tests/test_security.py` holds each guarantee.
 
 - **No shell, no option injection.** Linux probes run `ip`, `ping` and
   `traceroute` with `create_subprocess_exec` (an argument list, never a

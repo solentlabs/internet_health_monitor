@@ -20,7 +20,7 @@ Cable Modem Monitor (`docs/ARCHITECTURE_DECISIONS.md` § ADR-002).
 | Topic | Authoritative doc |
 | ----- | ----------------- |
 | Layers, data flow, data leaving the host, neighbors | `docs/ARCHITECTURE.md` |
-| Features, phases, non-goals | `docs/ROADMAP.md` |
+| Scope, non-goals, v1.0.0 criteria; ideas link to Discussions | `docs/ROADMAP.md` |
 | Who uses this and why (drives tests) | `docs/USE_CASES.md` |
 | Decisions, open and settled | `docs/ARCHITECTURE_DECISIONS.md` |
 | Sources, licenses, evidence labels | `docs/REFERENCES.md` |
