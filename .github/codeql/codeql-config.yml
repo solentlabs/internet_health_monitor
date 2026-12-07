@@ -2,8 +2,8 @@ name: "IHM CodeQL configuration"
 
 # Rules excluded here are ones Ruff already enforces (pyproject.toml [tool.ruff]),
 # where CodeQL's version reports only false positives in this code. Any other
-# false positive is dismissed on GitHub with its reason, one alert at a time,
-# so a rule that catches real bugs stays on.
+# alert is fixed in the code, or its rule is excluded here with the reason;
+# alerts are never dismissed on GitHub.
 query-filters:
   - exclude:
       id: py/ineffectual-statement

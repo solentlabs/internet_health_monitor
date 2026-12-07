@@ -13,7 +13,6 @@ ignorePaths:
 
 # Fragments that are not words: struct formats, flags, example hostnames
 ignoreWords:
-  - atlnga # example backbone router hostname (ROADMAP.md)
   - ALPN # TLS protocol negotiation, HA's SSL_ALPN_HTTP11
   - cafile # ssl.create_default_context argument
   - DGRAM # socket.SOCK_DGRAM in dns_probe.py

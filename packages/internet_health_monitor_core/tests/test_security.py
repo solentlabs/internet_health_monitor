@@ -1,4 +1,4 @@
-"""Outside values never become command options or plain-HTTP load targets (ROADMAP Phase 5 security review)."""
+"""Outside values never become command options or plain-HTTP load targets (ARCHITECTURE.md § Security)."""
 
 from __future__ import annotations
 

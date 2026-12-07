@@ -32,7 +32,7 @@ jobs:
 
       - name: Install commitlint
         run: |
-          npm install --save-dev @commitlint/cli @commitlint/config-conventional
+          npm install --no-save @commitlint/cli @commitlint/config-conventional
 
       # Config lives at repo root in commitlint.config.js — same file
       # the local pre-commit `commit-msg` hook uses, so CI and local
@@ -68,32 +68,9 @@ jobs:
             if [ -f commitlint.log ]; then cat commitlint.log; fi
             echo '```'
             echo ""
-            echo "Commits follow Conventional Commits:"
-            echo ""
-            echo '```'
-            echo "<type>(<optional scope>): <description>"
-            echo '```'
-            echo ""
-            echo "Valid types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert, deps"
-            echo ""
-            echo "Examples:"
-            echo ""
-            echo '```'
-            echo "fix: monitoring off sends nothing"
-            echo "feat(speed-test): nightly test at a random time"
-            echo '```'
-            echo ""
-            echo "If only the latest commit failed: \`git commit --amend\`, then push with \`--force-with-lease\`."
-            echo ""
-            echo "If an earlier commit failed (an AI agent's scaffolding commit, for example), squash the branch to one commit:"
-            echo ""
-            echo '```'
-            echo "git reset --soft HEAD~<n>   # n = commits on the branch"
-            echo 'git commit -m "type(scope): description"'
-            echo "git push --force-with-lease"
-            echo '```'
-            echo ""
-            echo "Fix the commits, not this workflow. The rules are in commitlint.config.js."
+            echo "Commits follow Conventional Commits, \`<type>(<optional scope>): <description>\`,"
+            echo "with the types and rules in commitlint.config.js. Fix the latest commit with"
+            echo "\`git commit --amend\`, earlier ones with \`git rebase -i\`, then push with \`--force-with-lease\`."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Success message

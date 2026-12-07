@@ -158,9 +158,9 @@ its PyPI publisher in the same step, or its next upload is refused.
 Workflows ported from Cable Modem Monitor: commit messages
 (`commit-lint.yml`, rules in `commitlint.config.js`), CHANGELOG structure
 and an entry for code changed into `main` (`changelog-check.yml`,
-`scripts/check_changelog.py`), a note to contributors whose commits carry
-a personal email (`check-commit-email.yml`; it names the commit, never the
-address), HACS validation (`validate.yaml`), the devcontainer build
+`scripts/check_changelog.py`), a warning to contributors whose commits carry
+a personal email (`check-commit-email.yml`: a check annotation and run
+summary that name the commit, never the address; it never fails), HACS validation (`validate.yaml`), the devcontainer build
 (`devcontainer.yml`), and CodeQL (`codeql.yml`: Python and the card's
 JavaScript, on pushes and PRs to `main` and release branches, and weekly; a workflow rather
 than GitHub's default setup, so `main`'s ruleset can require it). Set up
@@ -173,8 +173,8 @@ once on GitHub:
       repository description, topics, issues on, and a full GitHub
       release; `validate.yaml` and `hassfest.yml` pass with no errors or
       ignores.
-- [x] **The email check on a throwaway PR** with a `test@example.com`
-      commit: the comment names the commit, and the address appears in
-      neither the comment nor the run log.
+- [x] **The email check's script, run locally** on a `test@example.com`
+      commit: the warning and run summary name the commit, never the
+      address, and the job passes.
 - [x] **Your own pushes:** GitHub's "Block command line pushes that expose
       my email" is on.

@@ -64,8 +64,8 @@ jobs:
       - name: Run pyright (as VS Code runs it, pyrightconfig.json; same as make pyright)
         run: npx --yes pyright@1.1.414 --pythonpath "$(which python)"
 
-      - name: Run markdownlint (as VS Code runs it, .markdownlint.jsonc; same as make markdownlint)
-        run: git ls-files '*.md' | xargs npx --yes markdownlint-cli2@0.24.2
+      - name: Run markdownlint (as VS Code runs it, .markdownlint.jsonc)
+        run: make markdownlint
 
       - name: Run tests
         run: pytest --cov-report=xml
@@ -122,5 +122,5 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Run cspell (same command as make spell-check)
-        run: npx --yes cspell@10 --config cspell.config.yaml --gitignore --dot --no-progress "**/*.{py,md,yaml,yml,json,toml,sh,txt}"
+      - name: Run cspell
+        run: make spell-check

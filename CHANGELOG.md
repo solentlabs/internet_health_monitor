@@ -7,10 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.3.1b2] - 2026-12-04
+## [0.3.1] - 2026-12-07
 
 ### Fixed
 
+- DNS latency no longer counts time Home Assistant spends on other
+  work. A busy moment could read as a DNS lookup of up to a second
+  while the pings in the same poll were normal.
+- Speed test latency with Cloudflare or LibreSpeed no longer counts
+  time Home Assistant spends moving the test's own data. Loaded
+  latency, and the bufferbloat grade built on it, could read high.
 - Hops follow a change on your ISP's side. IHM traces the route again
   every hour, and replaces a hop that stopped answering when a trace
   finds a different router in its place. Before, the old address was
@@ -31,17 +37,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reloading IHM during a speed test, as saving its options does, waits
   for the test to end, so its data reaches the usage totals and a
   second test cannot start alongside it.
-
-## [0.3.1b1] - 2026-12-03
-
-### Fixed
-
-- DNS latency no longer counts time Home Assistant spends on other
-  work. A busy moment could read as a DNS lookup of up to a second
-  while the pings in the same poll were normal.
-- Speed test latency with Cloudflare or LibreSpeed no longer counts
-  time Home Assistant spends moving the test's own data. Loaded
-  latency, and the bufferbloat grade built on it, could read high.
 
 ## [0.3.0] - 2026-12-01
 

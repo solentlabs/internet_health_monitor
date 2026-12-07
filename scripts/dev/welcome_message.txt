@@ -4,7 +4,7 @@ Choose your development environment:
 
 Option 1: Local Python (Fastest)
   → Ctrl+Shift+P → Tasks → 'Setup Local Python Environment'
-  → Or run: ./scripts/setup.sh
+  → Or run: make setup && make setup-current
   • Takes ~2 minutes
   • Fastest test execution
 

@@ -25,7 +25,7 @@ Use cases: [USE_CASES.md](USE_CASES.md) (`UC-<n>`).
 | [016](#adr-016-gateway-hops-and-dns-always-run) | Gateway, hops and DNS always run | Accepted |
 | [017](#adr-017-speed-test-latency-measured-as-waveform-measures-it) | Speed test latency measured as Waveform measures it | Accepted |
 | [018](#adr-018-card-form-choices-translated-through-undocumented-frontend-behavior) | Card form choices translated through undocumented frontend behavior | Accepted |
-| [019](#adr-019-latency-timed-off-home-assistants-event-loop) | Latency timed off Home Assistant's event loop | Open |
+| [019](#adr-019-latency-timed-off-home-assistants-event-loop) | Latency timed off Home Assistant's event loop | Accepted |
 | [020](#adr-020-hops-past-the-home) | Hops past the home | Open |
 
 ---
@@ -264,8 +264,7 @@ the Solent Labs namespace, following Cable Modem Monitor's packaging
 (`solentlabs.cable_modem_monitor_core`): `solentlabs.internet_health_monitor_core`,
 published to PyPI as `solentlabs-internet-health-monitor-core`. The
 integration's `manifest.json` pins its version, as CMM's does, so each
-release publishes Core to PyPI before the integration (ROADMAP § Path to
-Release). It can run outside Home
+release publishes Core to PyPI before the integration (RELEASING.md). It can run outside Home
 Assistant: a CLI, a cron job, a Windows service or scheduled task. Each
 host is a thin adapter over the same core; the HA integration is one of
 them.
@@ -743,7 +742,7 @@ in the card depends on it.
 
 ## ADR-019: Latency timed off Home Assistant's event loop
 
-**Status:** Open
+**Status:** Accepted
 
 **Context:** Two readings are timed by Core itself: DNS latency, and
 the HTTP speed test probes behind idle and loaded latency (Cloudflare,
@@ -804,6 +803,8 @@ Address type cannot mark where the home ends. On the same path the
 ISP's first router answered from a private RFC 1918 address and its
 next one from shared space (RFC 6598), so "the first non-private hop"
 would skip the ISP's first router.
+
+Discussed in [Ideas #28](https://github.com/solentlabs/internet_health_monitor/discussions/28).
 
 **Decision:** Not made. To settle before it is built:
 

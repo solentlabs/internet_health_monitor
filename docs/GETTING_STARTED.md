@@ -112,6 +112,10 @@ Do you have dependency or environment issues?
    pytest
    ```
 
+Commit from Local mode. `.git` is shared with your machine, so the git
+hooks Local mode installs also run inside the container, and fail there:
+they run tools from Local mode's `.venv`.
+
 ---
 
 ## VS Code Tasks
@@ -125,7 +129,7 @@ Press `Ctrl+Shift+P` → **"Tasks: Run Task"**:
 | **Run Quick Tests** | Fast tests with early exit |
 | **Lint Code** | Check code style with Ruff |
 | **Format Code** | Auto-format with Black |
-| **Quick Validation** | Lint + format check |
+| **Run Pre-commit on All Files** | Every commit-time check |
 
 ---
 
