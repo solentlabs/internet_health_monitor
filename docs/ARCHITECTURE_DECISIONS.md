@@ -25,7 +25,7 @@ Use cases: [USE_CASES.md](USE_CASES.md) (`UC-<n>`).
 | [016](#adr-016-gateway-hops-and-dns-always-run) | Gateway, hops and DNS always run | Accepted |
 | [017](#adr-017-speed-test-latency-measured-as-waveform-measures-it) | Speed test latency measured as Waveform measures it | Accepted |
 | [018](#adr-018-card-form-choices-translated-through-undocumented-frontend-behavior) | Card form choices translated through undocumented frontend behavior | Accepted |
-| [019](#adr-019-latency-timed-off-home-assistants-event-loop) | Latency timed off Home Assistant's event loop | Open |
+| [019](#adr-019-latency-timed-off-home-assistants-event-loop) | Latency timed off Home Assistant's event loop | Accepted |
 | [020](#adr-020-hops-past-the-home) | Hops past the home | Open |
 
 ---
@@ -742,7 +742,7 @@ in the card depends on it.
 
 ## ADR-019: Latency timed off Home Assistant's event loop
 
-**Status:** Open
+**Status:** Accepted
 
 **Context:** Two readings are timed by Core itself: DNS latency, and
 the HTTP speed test probes behind idle and loaded latency (Cloudflare,
