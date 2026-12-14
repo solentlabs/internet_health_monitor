@@ -24,7 +24,7 @@
           "hop_ownership": "Désactivé par défaut. Affiche l'opérateur réseau (ASN) de chaque saut public. Envoie ces adresses de saut (les routeurs de votre fournisseur, pas votre propre adresse) au service gratuit IP-vers-ASN de Team Cymru, via votre serveur DNS. Les adresses privées et partagées du fournisseur n'ont pas de propriétaire et ne sont jamais envoyées.",
           "usage_totals": "Désactivé par défaut. Ajoute six capteurs de diagnostic : pings envoyés, traceroutes lancés, requêtes DNS envoyées, tests de débit lancés, et données de test téléchargées et envoyées, comptés depuis l'installation. Le comptage continue même désactivé.",
           "long_term_statistics": "Désactivé par défaut. Conserve des statistiques horaires de latence, gigue, perte de paquets, latence DNS et résultats de tests de débit, pour des tendances sur plusieurs mois ; Home Assistant ne les supprime jamais, elles occupent donc environ 10 à 15 Mo de plus dans sa base de données chaque année. Désactivé, l'historique couvre toujours les 10 derniers jours. Le désactiver plus tard fait afficher par Home Assistant un avertissement par capteur jusqu'à ce que vous supprimiez ses statistiques dans Outils de développement > Statistiques.",
-          "speed_test_backend": "Désactivé par défaut. Un test télécharge et envoie jusqu'à 10 s dans chaque sens avec le service choisi, qui voit votre adresse IP publique. M-Lab publie chaque résultat avec cette adresse, de façon permanente ; une confirmation vous est demandée. Cloudflare indique tronquer cette adresse en /24 (IPv4) ou /48 (IPv6), et IHM ne lui envoie aucun résultat. LibreSpeed utilise des serveurs bénévoles. IHM n'est affilié à aucun d'eux. L'écran suivant définit quand les tests s'exécutent et combien de données ils peuvent utiliser."
+          "speed_test_backend": "Désactivé par défaut. Un test télécharge et envoie jusqu'à 10 s dans chaque sens (un téléchargement M-Lab jusqu'à 13 s) avec le service choisi, qui voit votre adresse IP publique. M-Lab publie chaque résultat avec cette adresse, de façon permanente ; une confirmation vous est demandée. Cloudflare indique tronquer cette adresse en /24 (IPv4) ou /48 (IPv6), et IHM ne lui envoie aucun résultat. Avec LibreSpeed, librespeed.org, pour sa liste de serveurs, et chaque serveur bénévole de la liste la voient. IHM n'est affilié à aucun d'eux. L'écran suivant définit quand les tests s'exécutent et combien de données ils peuvent utiliser."
         }
       },
       "reconfigure": {
@@ -49,7 +49,7 @@
           "hop_ownership": "Désactivé par défaut. Affiche l'opérateur réseau (ASN) de chaque saut public. Envoie ces adresses de saut (les routeurs de votre fournisseur, pas votre propre adresse) au service gratuit IP-vers-ASN de Team Cymru, via votre serveur DNS. Les adresses privées et partagées du fournisseur n'ont pas de propriétaire et ne sont jamais envoyées.",
           "usage_totals": "Désactivé par défaut. Ajoute six capteurs de diagnostic : pings envoyés, traceroutes lancés, requêtes DNS envoyées, tests de débit lancés, et données de test téléchargées et envoyées, comptés depuis l'installation. Le comptage continue même désactivé.",
           "long_term_statistics": "Désactivé par défaut. Conserve des statistiques horaires de latence, gigue, perte de paquets, latence DNS et résultats de tests de débit, pour des tendances sur plusieurs mois ; Home Assistant ne les supprime jamais, elles occupent donc environ 10 à 15 Mo de plus dans sa base de données chaque année. Désactivé, l'historique couvre toujours les 10 derniers jours. Le désactiver plus tard fait afficher par Home Assistant un avertissement par capteur jusqu'à ce que vous supprimiez ses statistiques dans Outils de développement > Statistiques.",
-          "speed_test_backend": "Désactivé par défaut. Un test télécharge et envoie jusqu'à 10 s dans chaque sens avec le service choisi, qui voit votre adresse IP publique. M-Lab publie chaque résultat avec cette adresse, de façon permanente ; une confirmation vous est demandée. Cloudflare indique tronquer cette adresse en /24 (IPv4) ou /48 (IPv6), et IHM ne lui envoie aucun résultat. LibreSpeed utilise des serveurs bénévoles. IHM n'est affilié à aucun d'eux. L'écran suivant définit quand les tests s'exécutent et combien de données ils peuvent utiliser."
+          "speed_test_backend": "Désactivé par défaut. Un test télécharge et envoie jusqu'à 10 s dans chaque sens (un téléchargement M-Lab jusqu'à 13 s) avec le service choisi, qui voit votre adresse IP publique. M-Lab publie chaque résultat avec cette adresse, de façon permanente ; une confirmation vous est demandée. Cloudflare indique tronquer cette adresse en /24 (IPv4) ou /48 (IPv6), et IHM ne lui envoie aucun résultat. Avec LibreSpeed, librespeed.org, pour sa liste de serveurs, et chaque serveur bénévole de la liste la voient. IHM n'est affilié à aucun d'eux. L'écran suivant définit quand les tests s'exécutent et combien de données ils peuvent utiliser."
         }
       },
       "speed_test": {
@@ -112,7 +112,7 @@
           "hop_ownership": "Désactivé par défaut. Affiche l'opérateur réseau (ASN) de chaque saut public. Envoie ces adresses de saut (les routeurs de votre fournisseur, pas votre propre adresse) au service gratuit IP-vers-ASN de Team Cymru, via votre serveur DNS. Les adresses privées et partagées du fournisseur n'ont pas de propriétaire et ne sont jamais envoyées.",
           "usage_totals": "Désactivé par défaut. Ajoute six capteurs de diagnostic : pings envoyés, traceroutes lancés, requêtes DNS envoyées, tests de débit lancés, et données de test téléchargées et envoyées, comptés depuis l'installation. Le comptage continue même désactivé.",
           "long_term_statistics": "Désactivé par défaut. Conserve des statistiques horaires de latence, gigue, perte de paquets, latence DNS et résultats de tests de débit, pour des tendances sur plusieurs mois ; Home Assistant ne les supprime jamais, elles occupent donc environ 10 à 15 Mo de plus dans sa base de données chaque année. Désactivé, l'historique couvre toujours les 10 derniers jours. Le désactiver plus tard fait afficher par Home Assistant un avertissement par capteur jusqu'à ce que vous supprimiez ses statistiques dans Outils de développement > Statistiques.",
-          "speed_test_backend": "Désactivé par défaut. Un test télécharge et envoie jusqu'à 10 s dans chaque sens avec le service choisi, qui voit votre adresse IP publique. M-Lab publie chaque résultat avec cette adresse, de façon permanente ; une confirmation vous est demandée. Cloudflare indique tronquer cette adresse en /24 (IPv4) ou /48 (IPv6), et IHM ne lui envoie aucun résultat. LibreSpeed utilise des serveurs bénévoles. IHM n'est affilié à aucun d'eux. L'écran suivant définit quand les tests s'exécutent et combien de données ils peuvent utiliser."
+          "speed_test_backend": "Désactivé par défaut. Un test télécharge et envoie jusqu'à 10 s dans chaque sens (un téléchargement M-Lab jusqu'à 13 s) avec le service choisi, qui voit votre adresse IP publique. M-Lab publie chaque résultat avec cette adresse, de façon permanente ; une confirmation vous est demandée. Cloudflare indique tronquer cette adresse en /24 (IPv4) ou /48 (IPv6), et IHM ne lui envoie aucun résultat. Avec LibreSpeed, librespeed.org, pour sa liste de serveurs, et chaque serveur bénévole de la liste la voient. IHM n'est affilié à aucun d'eux. L'écran suivant définit quand les tests s'exécutent et combien de données ils peuvent utiliser."
         }
       },
       "speed_test": {
@@ -195,13 +195,13 @@
         "name": "Perte de paquets du saut 1 (passerelle)"
       },
       "hop_2_latency": {
-        "name": "Latence du saut 2 (fournisseur)"
+        "name": "Latence du saut 2"
       },
       "hop_2_jitter": {
-        "name": "Gigue du saut 2 (fournisseur)"
+        "name": "Gigue du saut 2"
       },
       "hop_2_packet_loss": {
-        "name": "Perte de paquets du saut 2 (fournisseur)"
+        "name": "Perte de paquets du saut 2"
       },
       "hop_3_latency": {
         "name": "Latence du saut 3"
@@ -230,7 +230,7 @@
           "ethernet": "Ethernet",
           "wifi": "Wi-Fi",
           "bridge": "Pont",
-          "veth": "Ethernet virtuel"
+          "virtual": "Virtuel"
         },
         "state_attributes": {
           "interface": {
@@ -326,6 +326,90 @@
       },
       "speed_test_upload_latency": {
         "name": "Test de débit : latence en envoi",
+        "state_attributes": {
+          "backend": {
+            "name": "Backend"
+          },
+          "server": {
+            "name": "Serveur"
+          },
+          "tested_at": {
+            "name": "Testé le"
+          }
+        }
+      },
+      "speed_test_hop_1_download_latency": {
+        "name": "Latence du saut 1 en téléchargement (passerelle)",
+        "state_attributes": {
+          "backend": {
+            "name": "Backend"
+          },
+          "server": {
+            "name": "Serveur"
+          },
+          "tested_at": {
+            "name": "Testé le"
+          }
+        }
+      },
+      "speed_test_hop_1_upload_latency": {
+        "name": "Latence du saut 1 en envoi (passerelle)",
+        "state_attributes": {
+          "backend": {
+            "name": "Backend"
+          },
+          "server": {
+            "name": "Serveur"
+          },
+          "tested_at": {
+            "name": "Testé le"
+          }
+        }
+      },
+      "speed_test_hop_2_download_latency": {
+        "name": "Latence du saut 2 en téléchargement",
+        "state_attributes": {
+          "backend": {
+            "name": "Backend"
+          },
+          "server": {
+            "name": "Serveur"
+          },
+          "tested_at": {
+            "name": "Testé le"
+          }
+        }
+      },
+      "speed_test_hop_2_upload_latency": {
+        "name": "Latence du saut 2 en envoi",
+        "state_attributes": {
+          "backend": {
+            "name": "Backend"
+          },
+          "server": {
+            "name": "Serveur"
+          },
+          "tested_at": {
+            "name": "Testé le"
+          }
+        }
+      },
+      "speed_test_hop_3_download_latency": {
+        "name": "Latence du saut 3 en téléchargement",
+        "state_attributes": {
+          "backend": {
+            "name": "Backend"
+          },
+          "server": {
+            "name": "Serveur"
+          },
+          "tested_at": {
+            "name": "Testé le"
+          }
+        }
+      },
+      "speed_test_hop_3_upload_latency": {
+        "name": "Latence du saut 3 en envoi",
         "state_attributes": {
           "backend": {
             "name": "Backend"
@@ -434,6 +518,9 @@
       },
       "internet_reachable": {
         "name": "Internet joignable"
+      },
+      "dns_resolving": {
+        "name": "DNS résout"
       }
     },
     "button": {
@@ -493,11 +580,11 @@
       "fields": {
         "include_status": {
           "name": "État du réseau",
-          "description": "Passerelle et internet accessibles, latence DNS et Actualiser le diagnostic."
+          "description": "Passerelle joignable, Internet joignable, DNS résout, latence DNS et Actualiser le diagnostic."
         },
         "include_hops": {
           "name": "Chaque saut",
-          "description": "Une carte par saut avec sa latence, sa gigue et sa perte de paquets actuelles."
+          "description": "La latence, la gigue et la perte de paquets actuelles de chaque saut et de la référence internet : une carte chacun, ou un tableau."
         },
         "hop_layout": {
           "name": "Disposition des sauts",
@@ -505,15 +592,15 @@
         },
         "include_latency": {
           "name": "Graphiques de latence",
-          "description": "Historique de la latence des sauts et, sur son propre graphique, de la latence DNS."
+          "description": "Historique de la latence des sauts et d'internet et, sur son propre graphique, de la latence DNS."
         },
         "include_jitter": {
           "name": "Graphique de gigue",
-          "description": "Historique de la gigue des sauts."
+          "description": "Historique de la gigue des sauts et d'internet."
         },
         "include_packet_loss": {
           "name": "Graphique de perte de paquets",
-          "description": "Historique de la perte de paquets des sauts."
+          "description": "Historique de la perte de paquets des sauts et d'internet."
         },
         "include_speed_test": {
           "name": "Test de débit",
@@ -535,7 +622,6 @@
     "card_network_path": "Chemin réseau",
     "card_hop": "Saut {number}",
     "card_gateway": "Passerelle",
-    "card_isp": "Fournisseur",
     "card_internet": "Internet",
     "card_dns": "DNS",
     "card_dns_latency": "Latence DNS",
@@ -552,6 +638,8 @@
     "card_idle_latency": "Latence au repos",
     "card_download_latency": "Latence en téléchargement",
     "card_upload_latency": "Latence en envoi",
+    "card_during_download": "{place} en téléchargement",
+    "card_during_upload": "{place} en envoi",
     "card_last_test": "Dernier test",
     "card_run_speed_test": "Lancer un test de débit",
     "card_run_confirmation": "Lancer un test de débit maintenant ? Il utilise toute votre connexion pendant environ 20 secondes, et ses données comptent dans votre budget de données des tests de débit.",

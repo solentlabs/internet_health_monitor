@@ -1,227 +1,376 @@
 # Architecture
 
-How Internet Health Monitor (IHM) is put together, for someone reading
-the code for the first time. Scope and non-goals:
-[ROADMAP.md](ROADMAP.md). Decisions: [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md).
-Use cases: [USE_CASES.md](USE_CASES.md).
+How Internet Health Monitor (IHM) works, for someone reading the code
+for the first time. Scope and non-goals: [ROADMAP.md](ROADMAP.md).
+Decisions and their reasons:
+[ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md) (ADR-nnn below).
+Sources: [REFERENCES.md](REFERENCES.md) (Rnn below). Use cases:
+[USE_CASES.md](USE_CASES.md).
 
 ## What It Measures
 
-IHM watches the path from the Home Assistant host to the internet:
+IHM measures the path from the Home Assistant host to the internet. Every
+reading is one measurement of one target; none is a score built from
+several (ADR-004).
 
-```text
-HA host ──> hop 1 (gateway) ──> hop 2 (ISP) ──> hop 3 (next router)
-   ├──────────────────────────────────────────> internet reference
-   └──────────────────────────────────────────> DNS server
+```mermaid
+flowchart LR
+    host[HA host] --> hop1["Hop 1<br/>(gateway)"] --> hop2[Hop 2] --> hop3[Hop 3]
+    host -. ping .-> ref["Internet reference<br/>1.1.1.1 by default"]
+    host -. query .-> dns[DNS server]
 ```
 
-For each hop it reports latency, jitter and packet loss, and its
-`address_type` (private, shared or public, from the address itself:
-[REFERENCES.md § R24](REFERENCES.md#r24-addresses-that-place-no-one));
-for DNS, the
-time to resolve a query. Comparing hops localizes a problem: hop 2
-rising while hop 1 stays flat points past the router, which is how IHM
-detects bufferbloat passively (ADR-001).
+| Target | Found by | Readings |
+| ------ | -------- | -------- |
+| Hop 1 (gateway) | `traceroute`'s first hop, else the default route (`/proc/net/route`) | Latency, jitter, packet loss; the hop's address and `address_type` |
+| Gateway | The default route, else `traceroute`'s first hop | Gateway reachable |
+| Hops 2 and 3 | `traceroute` toward the internet reference | Latency, jitter, packet loss; the hop's address and `address_type` |
+| Internet reference | The option, Cloudflare's 1.1.1.1 by default, or Off (ADR-015) | Latency, jitter, packet loss; Internet reachable |
+| DNS server | Auto-detected, or the option | DNS latency of one uncached lookup; DNS resolving |
+
+Comparing targets places a slowdown: hop 2 rising while hop 1 stays flat
+points past the router; only the reference rising points past hop 3.
+That is how IHM sees bufferbloat between speed tests (ADR-001). A speed
+test adds latency under load, graded A+ to F (ADR-017).
 
 ## Layers
 
-Two layers, one-way dependency. Core is its own package (ADR-005), so
-other hosts can use it; the command line is the second.
+Two layers with a one-way dependency. Core does all measuring and has no
+`homeassistant` import, so the command line uses it too (ADR-005). The
+HA layer turns results into entities and owns settings and scheduling;
+it measures nothing.
 
-```text
-HA layer  (custom_components/internet_health_monitor/*.py)    CLI (cli.py)
-    config flow, coordinator, sensors,                    one JSON line
-    binary sensors, buttons, diagnostics                  per poll
-        │ calls run_diagnostics(), receives NetworkDiagnosticsResult │
-        ▼                                                            ▼
-Core      (packages/internet_health_monitor_core/, module
-           solentlabs.internet_health_monitor_core, on PyPI as
-           solentlabs-internet-health-monitor-core)
-    network_diagnostics.py: polling, caching, jitter, loss, DNS, hostnames
-    speed_test.py: one speed test interface and result (ADR-003); imports no backend
-    speed_test_runner.py: the backend registry and run_speed_test, the one entry point
-    data_plan.py: a test's data limit and automatic tests' spacing
-    bufferbloat.py: Waveform's grade (R3; ADR-004)
-    mlab_runs.py: M-Lab's per-client limits for the command line
-        backends/: _http.py (shared engine), cloudflare.py, librespeed.py, ndt7.py
-    timing.py: every interval, timeout and limit (ADR-007)
-        │ calls Platform: gateway, system DNS, ping, trace, host environment
-        ▼
-    platforms/  get_platform() picks: linux.py (ip, ping, traceroute)
-                                      windows.py (IP Helper API)
-        ▼
-The network
+```mermaid
+flowchart TB
+    subgraph HA["HA layer: custom_components/internet_health_monitor"]
+        coord[coordinator.py<br/>polls, quick checks, speed tests]
+        entities[sensor / binary_sensor / button<br/>entities from results]
+        diag[diagnostics.py]
+    end
+    cli[cli.py<br/>one JSON line per poll]
+    subgraph Core["Core: solentlabs.internet_health_monitor_core (PyPI)"]
+        nd[network_diagnostics.py<br/>one poll]
+        st[speed_test_runner.py<br/>one speed test]
+        plat[platforms/<br/>Linux or Windows]
+    end
+    net((The network))
+    coord --> nd
+    coord --> st
+    cli --> nd
+    cli --> st
+    nd --> plat --> net
+    st --> plat
+    st --> net
+    coord --> entities
 ```
 
-`manifest.json` pins the Core version, and HA installs it from PyPI. In
+`manifest.json` pins the Core version and HA installs it from PyPI. In
 development, `requirements-dev.txt` and the test container
-(`scripts/dev/ha-entrypoint.sh`) install the local copy instead. Core
-runs on Linux and Windows (ADR-005); Windows round-trip times are whole
-milliseconds (REFERENCES.md § R13).
+(`scripts/dev/ha-entrypoint.sh`) install the local copy. Core runs on
+Linux and Windows (ADR-005).
 
-**Core** has no `homeassistant` import. `NetworkDiagnostics` takes a
-`NetworkDiagnosticsConfig` and returns a `NetworkDiagnosticsResult`
-(dataclasses). It holds the only state: cached gateway and hop IPs,
-and hop hostnames. Each poll's measurements stand alone.
+## Core Modules
 
-**HA layer** maps the result to entities and owns configuration and
-scheduling. It contains no measurement logic.
+Each module has one job. Arrows read "calls".
 
-| File | Role |
-| ------ | ------ |
-| `__init__.py` | Builds `NetworkDiagnostics` from the entry's options; with DNS server on auto under the Supervisor, passes a reader that asks the Supervisor for the host's own DNS server (§ One Poll). Unload waits for a running speed test, up to its timeout, then writes the usage totals. Fails setup with a translated error on an unsupported OS or when `ip` or `ping` is missing; a failed first poll retries. Stores runtime data on `entry.runtime_data`. The options flow and Reconfigure reload the entry. |
-| `coordinator.py` | `InternetHealthCoordinator` polls every `POLL_INTERVAL_S` (60 s, from Core's `timing.py`; ADR-007). `SpeedTestCoordinator` runs a speed test when the button is pressed and, with automatic tests on, overnight at the spacing Core's `data_plan.py` derives from the budget; sizes each test's data limit (automatic from the last result, or the user's); enforces the data limit, daily limit, 30-day data budget and M-Lab's automated-client rules; runs one test at a time (a press, a waiting M-Lab run or the automatic test that comes due during one is skipped and not charged; a run still waiting at a restart is dropped from the stored runs); and stores each run's time and data, the last automatic test and the last result (HA storage `internet_health_monitor.speed_test`). Also the typed config entry and runtime data. |
-| `entity.py` | `InternetHealthEntity`: unique id and the entry's single service device, shared by every entity. |
-| `config_flow.py` | Setup and options, two screens: `build_schema` (DNS server, pings per target 1 to 10, internet reference, each list with a Custom address choice that takes the box below it, any other choice ignoring the box, hop ownership, usage totals, speed test service), then, with a service chosen, `build_speed_test_schema` (automatic tests, data limit with 0 for automatic, daily test limit, data budget), with the working shown from the last result and a data limit no test could use refused; an M-Lab consent step. One entry per HA. |
-| `sensor.py` | Per hop (1 to 3), and for the internet reference when set: latency, jitter, packet loss. Plus DNS latency and, with a service chosen, six speed test readings, `state_class: measurement` only with the Long-term statistics option on (ADR-013). Usage totals: no `state_class`, so no long-term statistics. Diagnostic enums: Connection type (Core's host environment) and Install type (HA's own `system_info`). |
-| `binary_sensor.py` | `gateway_reachable` (gateway ping answered), `internet_reachable` (DNS query succeeded). |
-| `button.py` | Refresh diagnostics; Reset network cache (disabled by default); Run speed test (with a service chosen; a press with no user counts as automated). A failed press raises a translated error. |
-| `dashboard.py`, `services.py`, `card/` | Dashboard card: one layout builder behind the `generate_dashboard_card` action and the bundled Lovelace card; additive, so a card failure never stops monitoring ([DASHBOARD_CARD.md](DASHBOARD_CARD.md)). Registered once in `async_setup`. |
-| `usage.py` | `UsageTracker`: running totals of pings, traceroutes, DNS queries and speed test runs and data. Adds Core's per-instance `NetworkDiagnostics.counts` to totals stored in HA storage (`internet_health_monitor.usage`), probe counts written within 5 minutes (a fixed deadline: HA's delayed save slides on every call) and on unload, speed test totals at once. |
-| `diagnostics.py` | HA diagnostics download: options, poll state, the core's result, detection state, usage totals, speed test state and recent logs, redacted (§ Diagnostics). |
-| `log_buffer.py` | `LogBuffer`: the newest 200 records from IHM's and Core's loggers, in memory, for the download. |
-| `redact.py` | What the download leaves out (§ Diagnostics). |
-| `strings.json`, `translations/`, `icons.json` | Every form label, entity name, error message, notification, dashboard card text and icon; no names or icons in code. |
-| `common_text.py` | `async_text`: `strings.json` text in one language, for the text HA does not translate itself (the speed test notification, the dashboard card). |
-| `quality_scale.yaml` | Self-assessment against HA's quality scale; .github/README.md § Quality Scale renders it. |
+```mermaid
+flowchart LR
+    nd[network_diagnostics.py] --> plat[platforms/]
+    nd --> dns[dns_probe.py]
+    nd --> owner[hop_owner.py]
+    nd --> bb
+    owner --> dns
+    plat --> icmp[icmp.py]
+    plat --> tx[timed_exchange.py]
+    dns --> tx
+    runner[speed_test_runner.py] --> bb[bufferbloat.py]
+    runner --> backends[backends/]
+    runner --> plat
+    backends --> bb
+    bb --> plat
+    reach[reachability.py<br/>called by HA's coordinator]
+```
+
+| Module | Its one job |
+| ------ | ----------- |
+| `network_diagnostics.py` | One poll: finds the gateway, hops and DNS server, caches them, pings and queries, computes jitter and loss, counts every probe sent and how each reading was timed |
+| `platforms/` | The OS: `linux.py` reads `/proc/net/route`, opens Core's ICMP socket (or runs `ping`), runs `traceroute`, reads the interface type; `windows.py` calls the IP Helper API (`_iphlpapi.py`) |
+| `icmp.py` | ICMP echo bytes only: build a request, the checksum, match a reply (R39) |
+| `timed_exchange.py` | The one place Core times a probe: send, wait off the event loop, kernel stamps on Linux (ADR-019) |
+| `dns_probe.py` | DNS message bytes: the A query DNS latency times, and the TXT queries hop ownership sends (R14) |
+| `hop_owner.py` | Opt-in: a public hop's network operator, from Team Cymru over DNS (ADR-006) |
+| `reachability.py` | When an on/off sensor turns off and how often to re-check (ADR-012) |
+| `speed_test_runner.py` | One speed test: the backend registry, the time limit, failures as one error |
+| `speed_test.py` | The interface every backend implements and the result it returns (ADR-003) |
+| `backends/` | Load only: `cloudflare.py` and `librespeed.py` over the shared HTTP engine `_http.py`; `ndt7.py` (M-Lab) |
+| `bufferbloat.py` | Latency around every speed test, the same for every backend, and Waveform's grade (ADR-017) |
+| `data_plan.py` | A test's data limit and how often automatic tests fit the budget |
+| `mlab_runs.py` | M-Lab's per-client limits for the command line |
+| `timing.py` | Every interval, timeout and limit, in one place (ADR-007) |
+| `cli.py` | The command line |
 
 ## One Poll
 
-1. **Every poll:** read the gateway (`ip route`); a new one is logged
-   and its hops traced again.
-2. **First run, then for auto on a new gateway or every
-   `PATH_RECHECK_S` (an hour):** resolve the DNS server and note its source,
-   which the DNS latency sensor and diagnostics report as `dns_source`:
-   the chosen server (`chosen`); with auto under the Supervisor, the
-   primary interface's first IPv4 nameserver from the Supervisor's
-   network info (`host`), since `/etc/resolv.conf` inside HA names the
-   Supervisor's own DNS relay; otherwise system `/etc/resolv.conf`
-   (`system`), which may itself be a local relay such as Docker's
-   127.0.0.11 or systemd-resolved's 127.0.0.53
-   ([REFERENCES.md § R26](REFERENCES.md#r26-local-dns-relays)); fallback
-   `1.1.1.1` (`fallback`). A later read that finds a different server
-   switches to it with one INFO line; one that finds none keeps the
-   server. Pick the traceroute target: the internet reference when set
-   (ADR-015), else the DNS server if it is a public IPv4 address, else
-   `8.8.8.8` (ADR-014).
-3. **Hops 1 to 3** (`traceroute -n -q 1 -w 2 -m 3 <target>`): traced
-   every `TRACE_RETRY_S` (10 minutes) while any is missing, every
-   `PATH_RECHECK_S` (an hour) once all are known. A trace fills a
-   missing hop, and replaces a known one only when it gave no reply in
-   the last poll: an ISP that spreads traffic over parallel routers
-   returns a different one per trace while the known one still answers.
-   A failed or partial trace changes nothing. A change is logged once,
-   with the old address; no hops at all, one WARNING.
-4. **Once, after hops are known:** look up each hop's hostname by
-   reverse DNS and detect the host environment (container, connection
-   type).
-5. **Every poll, in parallel** (a poll due during a speed test waits
-   for it to end, so it measures the connection, not the test's load):
-   ping the gateway, ping each hop, ping
-   the internet reference (a public IPv4 address, Cloudflare's 1.1.1.1
-   by default, or none: ADR-015), query DNS. The DNS query is one UDP message Core builds itself (RFC 1035,
-   [REFERENCES.md § R14](REFERENCES.md#r14-dns-message-format)), sent to the
-   configured server for a random name (`_ihm-<random>.cloudflare.com`),
-   so no cache can answer; latency is the time to its reply, NOERROR or
-   NXDOMAIN, measured on a worker thread so time the event loop spends
-   elsewhere is not counted (ADR-019). Same on every OS, no `dig` needed. Each target gets `ping_count` single pings (`ping -c 1`), run one
-   after another.
-6. Latency is the round-trip time `ping` itself reports, read from its
-   min/avg/max summary line in both iputils and BusyBox formats. It is
-   never timed from outside the process, which would add process start-up
-   to every reading. Sources: RFC 2681, iputils `ping(8)` and HA core's
-   ping integration ([REFERENCES.md § R10](REFERENCES.md#r10-ping-round-trip-time)).
-   A hop's latency is the mean of its replies' round-trip times; loss is
-   the share of pings with no reply. Jitter is the mean absolute
-   difference between consecutive round-trip times within the poll
-   (ADR-009, [REFERENCES.md § R18](REFERENCES.md#r18-jitter)). Core
-   rounds latency, jitter and DNS latency to 0.001 ms and loss to
-   0.1 % where it produces them, so float noise never reaches entities
-   or diagnostics.
+The coordinator runs one poll every 60 s (ADR-007). A poll due during a
+speed test waits for it to end, so no poll reading carries the test's load.
 
-**Reachability between polls** (ADR-012): the binary sensors show a
-confirmed state. A failed result starts quick checks (one gateway ping or
-one DNS query, 5 s apart); three failures in a row turn the sensor off,
-and while off a check runs every 10 s until one answers. Core
-(`reachability.py`) decides; the coordinator schedules. Nothing runs
-between polls while everything answers.
+```mermaid
+sequenceDiagram
+    participant C as Coordinator (HA)
+    participant N as NetworkDiagnostics (Core)
+    participant P as Platform
+    C->>N: run_diagnostics()
+    N->>P: default gateway (/proc/net/route), every poll
+    opt first run, then with auto hourly and on a new gateway
+        N->>N: resolve the DNS server
+    end
+    opt hops missing (every 10 min) or due (hourly)
+        N->>P: traceroute for hops 1 to 3
+    end
+    opt after the hops change
+        N->>N: hop hostnames (reverse DNS), owners with Hop ownership on
+    end
+    opt first run
+        N->>P: host environment
+    end
+    par every poll, in parallel
+        N->>P: ping the gateway
+    and
+        N->>P: ping each hop (hop 1: the trace's, else the gateway)
+    and
+        N->>P: ping the internet reference
+    and
+        N->>N: one DNS query
+    end
+    N-->>C: NetworkDiagnosticsResult
+    C->>C: entities update, reachability observes
+```
 
-**Failure isolation:** the three checks run under `asyncio.gather` with
-`return_exceptions=True`, so one failing check yields an unreachable or
-empty result for that check only. The reset buttons clear the caches,
-so detection runs again on the next poll.
+**The DNS server** is the one chosen in the options, or with auto: the
+host's own server from the Supervisor (`host`), else
+`/etc/resolv.conf` (`system`), else 1.1.1.1 (`fallback`). Auto reads it
+again hourly and on a new gateway. `/etc/resolv.conf` can name a local
+relay, such as Docker's 127.0.0.11 (R26); the DNS latency sensor's
+`dns_source` says which.
+
+**Hops** are traced toward the internet reference, else a public DNS
+server, else 8.8.8.8 (ADR-014): every 10 minutes while any is missing,
+hourly once all are known. Each trace sets every position to the router
+that answered there; a position with no answer keeps its router
+(ADR-021). Without a trace answer at position 1, hop 1 is the default
+route's gateway.
+
+**How a trace finds hops.** `traceroute -n -q 1 -w 2 -m 3` sends one
+UDP probe with TTL 1, one with TTL 2 and one with TTL 3. Each router
+lowers the TTL by one; the router that takes it to zero drops the
+probe and answers ICMP "time exceeded", naming itself. So the answer to
+TTL *n* is hop *n* (R40). Each probe goes to the next destination port,
+and a router splitting traffic over parallel routers picks one by
+hashing fields that identify a flow (RFC 2992, R40), so a trace can
+name a different parallel router than the last one. Polls then ping
+each named router's own address.
+
+**Each target** gets `ping_count` echoes, one after another. When the
+gateway is hop 1 it gets two sets, one for Gateway reachable and one for
+hop 1. Latency is
+the mean round trip of the replies, loss the share with no reply, and
+jitter the mean change between consecutive round trips (ADR-009, R18).
+Values are rounded to 0.001 ms and 0.1 %.
+
+**DNS latency** is one query Core builds itself (RFC 1035, R14) for a
+random name (`_ihm-<random>.cloudflare.com`), so no cache can answer.
+NOERROR and NXDOMAIN both mean the server finished resolving.
+
+**One failing check** never fails the poll: the checks run under
+`asyncio.gather` with `return_exceptions=True`, so only that target
+reads unreachable.
+
+## How a Reading Is Timed
+
+Every latency Core times itself, DNS and pings alike, goes through one
+function, `timed_exchange.exchange`, on a worker thread (ADR-019). A
+reading timed on Home Assistant's event loop would include time the loop
+spent on other work; Python's clock on a thread waits for the
+interpreter lock, which a bench measured at 11 to 57 ms on average while
+other Python work ran (R37). The kernel's own timestamps have neither
+delay.
+
+```mermaid
+flowchart TD
+    start[Send the probe on a blocking socket<br/>on a worker thread] --> wait[Wait for the packet that matches<br/>skip any other]
+    wait -->|timeout| none[No reading]
+    wait -->|reply| stamps{Kernel stamps?<br/>Linux only}
+    stamps -->|receive stamp and<br/>driver send stamp| driver[driver]
+    stamps -->|receive stamp and<br/>scheduler send stamp| sched[scheduler]
+    stamps -->|missing, or Windows| clock[clock: the thread's<br/>own before and after]
+```
+
+Each reading records which of the three timed it, and the diagnostics
+download counts them (§ Diagnostics).
+
+**Pings** pick their route once per run (ADR-023):
+
+```mermaid
+flowchart TD
+    os{OS} -->|Windows| win[IcmpSendEcho<br/>IP Helper API, whole ms]
+    os -->|Linux| dgram{Unprivileged ICMP socket<br/>group in ping_group_range?}
+    dgram -->|opens| tx[Core's echo via icmp.py<br/>through the timed exchange]
+    dgram -->|refused| raw{Raw ICMP socket<br/>root or CAP_NET_RAW?}
+    raw -->|opens| tx
+    raw -->|refused| cmd[ping -c 1<br/>its own round-trip time]
+```
+
+The `ping` command reports its own round trip from its summary line
+(iputils and BusyBox formats), never timed from outside, which would add
+process start-up (R10). Setup stops with an error only when `ping` is
+missing where neither socket opens.
+
+## On/Off Sensors
+
+Gateway reachable, Internet reachable and DNS resolving each watch one
+target: the gateway's ping, the internet reference's ping, or a DNS
+lookup (ADR-004). One lost packet must not show an outage, so each
+confirms before turning off and re-checks fast while off (ADR-012).
+
+```mermaid
+stateDiagram-v2
+    [*] --> Unknown
+    Unknown --> On: success
+    Unknown --> Confirming: failure
+    On --> Confirming: failure
+    Confirming --> On: success
+    Confirming --> Confirming: failure, check again in 5 s
+    Confirming --> Off: third failure in a row
+    Off --> Off: failure, check again in 10 s
+    Off --> On: success
+```
+
+The sensor shows its last confirmed state while confirming. Core
+(`reachability.py`) decides; the coordinator schedules the checks.
+Nothing runs between polls while everything answers, and no check runs
+during a speed test. With the internet reference Off, Internet reachable
+is not created.
+
+## One Speed Test
+
+A backend only loads the line and reports throughput. Latency under that
+load is IHM's own, measured the same way for every backend (ADR-003,
+ADR-017; [SPEED_TEST_BACKENDS.md](SPEED_TEST_BACKENDS.md)).
+
+```mermaid
+sequenceDiagram
+    participant S as SpeedTestCoordinator (HA)
+    participant R as speed_test_runner
+    participant B as bufferbloat probes
+    participant L as Backend
+    S->>S: limits allow it? (daily, budget, M-Lab rules)
+    S->>R: run_speed_test(backend, data limit, targets)
+    R->>B: start: hops 1 to 3 and the reference
+    Note over B: 8 s idle, an echo every 0.1 s per target,<br/>each timed on a worker thread
+    R->>L: download, 10 s (M-Lab up to 13 s), marking when its load starts and ends
+    R->>L: upload, 10 s, marking the same
+    Note over B: loaded readings skip each direction's first 4 s
+    R->>B: stop, join the threads
+    R-->>S: throughput, data used, mean latency<br/>per target and phase, grade
+    S->>S: store, update sensors, notify if a person pressed
+```
+
+**Latency and the grade** are measured as
+[SPEED_TEST_BACKENDS.md § How IHM Measures](SPEED_TEST_BACKENDS.md#how-ihm-measures)
+describes. With the reference Off a test reports throughput and hop
+latency, with no internet latency and no grade.
+
+**Limits** are the coordinator's: one test at a time, the daily test
+limit, the 30-day data budget, a data limit per test (set by hand, or
+automatic: sized from the last result, `data_plan.py`), and M-Lab's rules for automated clients (R9).
+A press or a run that comes due during a test is skipped and not
+charged.
+
+## HA Layer Files
+
+| File | Role |
+| ------ | ------ |
+| `__init__.py` | Builds `NetworkDiagnostics` from the entry's options and, under the Supervisor, gives it a reader for the host's DNS server. Fails setup on an unsupported OS or a missing tool (§ How a Reading Is Timed). Unload waits for a running speed test, then writes the usage totals. |
+| `coordinator.py` | `InternetHealthCoordinator`: the 60 s poll and the quick checks. `SpeedTestCoordinator`: the button, automatic tests overnight, every limit, one test at a time, and the stored runs and last result (HA storage `internet_health_monitor.speed_test`). |
+| `config_flow.py` | Setup and options: DNS server, pings per target, internet reference, hop ownership, long-term statistics, usage totals, speed test service; then the speed test settings with their working shown; M-Lab's consent step. One entry per HA. |
+| `entity.py` | Unique ids and the one service device every entity belongs to. |
+| `sensor.py` | Latency, jitter and loss per hop and for the reference; DNS latency; speed test readings, hop latency during download and upload; usage totals; Connection type and Install type. Long-term statistics only with that option on (ADR-013). |
+| `binary_sensor.py` | Gateway reachable, Internet reachable (not created with the reference Off), DNS resolving. |
+| `button.py` | Refresh diagnostics, Reset network cache (disabled by default), Run speed test. |
+| `dashboard.py`, `services.py`, `card/` | The dashboard card and the `generate_dashboard_card` action, built from one layout ([DASHBOARD_CARD.md](DASHBOARD_CARD.md)). A card failure never stops monitoring. |
+| `usage.py` | Running totals of pings, traceroutes, DNS queries and speed test data, stored in HA (`internet_health_monitor.usage`). |
+| `diagnostics.py`, `log_buffer.py`, `redact.py` | The diagnostics download, its recent logs, and what it leaves out (§ Diagnostics). |
+| `strings.json`, `translations/`, `icons.json`, `common_text.py` | Every name, label, message and icon; none in code. |
+| `quality_scale.yaml` | Self-assessment against HA's quality scale. |
 
 **Container networking:** IHM sees the path from its own network
-namespace. Under Docker Desktop (the local test setup), hop 1 is the
-Docker bridge and nothing beyond it answers traceroute; ICMP traceroute
-reaches the destination at the next hop, so the router and ISP hops are
-never visible (observed 2026-11-18). WSL2's own NAT network hides
-nothing: every router answers (observed 2026-12-04), but the WSL bridge
-and the routers in the home take hops 1 to 3, so the ISP is past them.
-Hops 2 and 3 are the ISP only with HA on the real network: HA OS, a
-bridged VM, or a container with host networking on a Linux host.
+namespace. Docker Desktop hides every router past its own bridge, and
+WSL2's NAT puts its bridge and the home's routers in hops 1 to 3. Hops 2
+and 3 are past the home only with HA on the real network: HA OS, a
+bridged VM, or a container with host networking on Linux.
 
 ## Data Leaving the Host
 
-The probes reach the gateway, the hops, the DNS server and the internet
-reference (Cloudflare's 1.1.1.1 by default, another address, or off:
-ADR-015), which sees the host's public IP address as any ping does.
-Beyond the probes themselves (ping, traceroute and the DNS query), IHM
-sends only:
+The probes (pings, including a speed test's, traceroute and the DNS
+query) reach the gateway, the hops, the DNS server and the internet
+reference, which sees the host's public IP address as any ping does.
+Beyond them, IHM sends only:
 
 | Destination | What is sent | When |
 | ------------- | -------------- | ------ |
-| The host's configured DNS resolver | Each hop IP, as a reverse DNS query | Once after hops are detected, and after a cache reset |
+| The host's configured DNS resolver | Each hop IP, as a reverse DNS query | After each change of hops, and after a cache reset |
 | Team Cymru, through the DNS server under test | Each public hop IP, as an `origin.asn.cymru.com` query, then its ASN | Only with Hop ownership on (off by default); same timing as reverse DNS |
 | Cloudflare (speed.cloudflare.com) | Test data both ways; it sees the public IP address. Nothing is posted to its results endpoint | Each speed test, with Cloudflare chosen |
 | M-Lab (Locate API, then an M-Lab server) | Client name and version; test data both ways. **M-Lab publishes the result with the public IP address** | Each speed test, with M-Lab chosen and consent given |
-| LibreSpeed (librespeed.org server list, then volunteer servers) | One small request to each listed server to choose one; test data both ways with that one. No telemetry | Each speed test, with LibreSpeed chosen |
+| LibreSpeed (librespeed.org server list, then volunteer servers) | The list request to librespeed.org; one small request to each listed server to choose one, so each sees the public IP address; test data both ways with that one. No telemetry | Each speed test, with LibreSpeed chosen |
 
-Nothing else goes to an outside service; any that is added is opt-in and listed here (ADR-006). Every speed test request carries the User-Agent `internet-health-monitor/<version>`.
+Nothing else goes to an outside service; any that is added is opt-in and
+listed here (ADR-006). Every speed test request carries the User-Agent
+`internet-health-monitor/<version> (+https://github.com/solentlabs/internet_health_monitor)`.
 
 ## Diagnostics
 
-HA's diagnostics download is what a user attaches to a bug report, so it
-carries IHM's recent log records: HA OS keeps no log file a user can
-attach, and HA's system log holds only warnings and errors.
+HA's diagnostics download is what a user attaches to a bug report. HA
+OS keeps no log file a user can attach, so the download carries IHM's
+recent log records.
 
-- **Logs:** `log_buffer.py` keeps the newest 200 records from the
-  integration's and Core's loggers in memory from HA start, at whatever
-  level HA's logger settings allow. At HA start IHM sets each of its two
-  loggers to INFO unless it already has a level, so the download carries
-  history even when HA's default level is WARNING; a level the user sets
-  in `logger:` or turns on with debug logging wins. INFO lines go to
-  HA's log too: a few at setup, then one per gateway, hop or DNS server change or
-  skipped automatic test.
-- **Redacted** (HA asks that location and personal data stay out,
-  [REFERENCES.md § R24](REFERENCES.md#r24-addresses-that-place-no-one)):
-  hop hostnames, by key; and every public address, wherever it appears,
-  logs included. Kept: private, shared (CGNAT), loopback and link-local
-  ranges, and the public resolvers IHM offers. A hop's network (ASN and
-  owner) stays, so the ISP is still known.
-- **Never logged:** a hop's hostname. The diagnostics redact it by key,
-  and the log line that found it names only the address.
+- **Logs:** `log_buffer.py` keeps the newest 200 records from IHM's and
+  Core's loggers. At HA start IHM sets both to INFO unless they already
+  have a level, so the download has history; a level the user sets wins.
+  INFO lines are few: some at setup, then one per gateway, hop or DNS
+  server change or skipped automatic test.
+- **How pings go and readings are timed:** the detection state gives
+  `ping_method` (`unprivileged_socket`, `raw_socket`, `ping_command` or
+  `icmp_send_echo`) and counts, since setup, the latency readings polls
+  and quick checks timed in Core, by `driver` or `scheduler` (kernel
+  send stamps) or `clock` (§ How a Reading Is Timed). These counts show
+  which hosts get kernel stamps (REFERENCES.md, Open Verification
+  Item 12).
+- **Redacted** (R24): hop hostnames, by key, and every public address,
+  wherever it appears, logs included. Kept: private, shared (CGNAT),
+  loopback and link-local ranges, the public resolvers IHM offers, and
+  each hop's network owner, so the ISP is still known.
+- **Never logged:** a hop's hostname.
 
 ## Security
 
-Reviewed 2026-11-19; `packages/internet_health_monitor_core/tests/test_security.py` holds each guarantee.
+`packages/internet_health_monitor_core/tests/test_security.py` holds
+each guarantee.
 
-- **No shell, no option injection.** Linux probes run `ip`, `ping` and
-  `traceroute` with `create_subprocess_exec` (an argument list, never a
-  shell). The only outside value in those arguments is the target, and
-  `ping` and `trace` refuse anything that does not parse as an IP
-  address, so text from tool output, `/etc/resolv.conf`, stored options
-  or `--dns-server` can never become an option. The parsers keep only
-  addresses as well. Windows calls the IP Helper API directly; no
-  command line exists.
+- **No shell, no option injection.** Linux runs `ping` and
+  `traceroute` from an argument list, never a shell. The only outside
+  value is the target, and the platform's `ping` and `trace` and Core's
+  ICMP socket refuse anything that is not an IP address, so text
+  from tool output, `/etc/resolv.conf`, stored options or `--dns-server`
+  can never become an option. The parsers keep only addresses from tool
+  output. Windows calls the IP Helper API directly.
 - **Provider-supplied URLs need TLS.** LibreSpeed's server list and
   M-Lab's Locate reply name the hosts a test loads. IHM uses only
   `https://` and `wss://` URLs from them, with certificate checks, and
-  follows no redirects, so a tampered list or a server cannot aim test
-  traffic at a device on the LAN.
-- **Nothing secret is held.** IHM stores no credentials. The public IP
-  address is never read or stored; the diagnostics download is redacted
-  (§ Diagnostics).
+  follows no redirects, so a tampered list cannot aim test traffic at a
+  device on the LAN.
+- **Nothing secret is held.** IHM stores no credentials and never reads
+  the public IP address.
 - **The card renders no HTML from data.** Messages are set with
   `textContent`; the layout is built by HA's own card helpers.
 

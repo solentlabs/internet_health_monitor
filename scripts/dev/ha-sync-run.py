@@ -58,6 +58,11 @@ ENTRYPOINT = "/workspace/scripts/dev/ha-entrypoint.sh"
 # Image label carrying the Home Assistant version
 HA_VERSION_LABEL = "io.hass.version"
 
+# Other projects' HA test containers that bind the same port
+OTHER_HA_CONTAINERS = [
+    "ha-cable-modem-test",
+]
+
 
 def print_header(message: str):
     """Print a header line."""
@@ -334,6 +339,23 @@ def check_port_in_use(port: int) -> tuple[bool, str]:
     return True, process_info
 
 
+def stop_other_ha_containers() -> list[str]:
+    """Stop other projects' HA test containers that hold port 8123."""
+    stopped = []
+    for container in OTHER_HA_CONTAINERS:
+        result = subprocess.run(
+            ["docker", "inspect", container, "--format", "{{.State.Running}}"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if result.returncode == 0 and result.stdout.strip().lower() == "true":
+            print_info(f"Stopping {container} (30s grace period)...")
+            subprocess.run(["docker", "stop", "-t", "30", container], capture_output=True, timeout=60)
+            stopped.append(container)
+    return stopped
+
+
 _INTEGRATION_LOGGERS = [
     "custom_components.internet_health_monitor",
     "solentlabs.internet_health_monitor_core",
@@ -453,7 +475,11 @@ def start_container() -> bool:
         print_warning(f"Port {HA_PORT} is in use")
         if process_info:
             print_info(f"Process: {process_info}")
-        print_info("If HA fails to start, stop it (task '🩺 HA: Diagnose Port 8123' shows what it is).")
+        stopped = stop_other_ha_containers()
+        if stopped:
+            print_info(f"Stopped: {', '.join(stopped)}")
+        else:
+            print_info("If HA fails to start, stop it (task '🩺 HA: Diagnose Port 8123' shows what it is).")
 
     # Clean up any existing container
     if container_exists():

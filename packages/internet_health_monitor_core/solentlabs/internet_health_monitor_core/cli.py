@@ -97,14 +97,25 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 async def speed_test(args: argparse.Namespace, out: TextIO, err: TextIO, delay_s: float = 0.0) -> int:
-    """Wait *delay_s*, run one speed test, and print the result as JSON, or the reason it failed to *err*."""
+    """Wait *delay_s*, run one speed test, and print the result as JSON, or the reason it failed to *err*.
+
+    One poll first finds the hops, so the test's latency pings them and the internet reference (ADR-017).
+    """
     if delay_s:
         err.write(f"waiting {delay_s:.0f} s: M-Lab asks automated clients to randomize test times\n")
         err.flush()
         await asyncio.sleep(delay_s)
+    diagnostics = NetworkDiagnostics(config=diagnostics_config(args))
+    await diagnostics.run_diagnostics()
     async with aiohttp.ClientSession() as session:
         try:
-            result = await run_speed_test(args.speed_test, session, DataLimit.even(args.data_limit))
+            result = await run_speed_test(
+                args.speed_test,
+                session,
+                DataLimit.even(args.data_limit),
+                diagnostics.speed_test_targets(),
+                diagnostics.platform,
+            )
         except SpeedTestError as error:
             err.write(f"speed test failed: {error} (used {error.downloaded_mb} MB down, {error.uploaded_mb} MB up)\n")
             return 1

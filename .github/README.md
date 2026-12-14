@@ -30,7 +30,7 @@ A **Solent Labs** Home Assistant integration that monitors your internet connect
 - Latency, jitter and packet loss every 60 seconds for hop 1 (your gateway), hop 2 (usually your ISP's first router) and hop 3
 - The same three readings for an [internet reference](#internet-reference) past your ISP, Cloudflare's 1.1.1.1 by default, so you can tell a problem at home, on your line or beyond it
 - DNS lookup time at your own DNS server or one you pick, timed with a name no cache holds
-- Gateway reachable and internet reachable binary sensors
+- Gateway reachable, internet reachable and DNS resolving binary sensors
 - Optional speed tests with Cloudflare, M-Lab or LibreSpeed: whole tests spaced to fit your data budget, with the working shown on the setup screen
 - Bufferbloat graded A+ to F on Waveform's scale from each speed test, and visible between tests as hop 2 rising over a flat gateway
 - The gateway, hops and DNS server found without setup
@@ -73,6 +73,11 @@ In HACS on Home Assistant 2026.10, open **Internet Health Monitor**, click
 the **⋮** menu → **Redownload**, turn on **Show beta versions**, pick the
 beta, then **Download**.
 
+### NixOS
+
+IHM is not in nixpkgs. The configuration it needs is in
+[docs/INSTALL_NIXOS.md](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/INSTALL_NIXOS.md).
+
 ### Removal
 
 1. Go to Settings > Devices & Services > Internet Health Monitor
@@ -91,8 +96,8 @@ During setup, and later under Configure, you can set:
 | Internet | Cloudflare (1.1.1.1) | The internet reference: an address past your ISP, pinged each poll like a hop. Pick Google, Quad9, OpenDNS or Custom address, or choose Off. See [Internet Reference](#internet-reference) |
 | Custom address | empty | With Internet set to Custom address: any public IPv4 address. Ignored for any other choice, so Off is always off |
 | Look up who runs each hop | off | Adds each public hop's network operator; sends hop addresses to Team Cymru. See [Hop Ownership](#hop-ownership) |
-| Usage totals | off | Adds six sensors counting what IHM has sent. See [Usage Totals](#usage-totals) |
-| Long-term statistics | off | Keeps hourly statistics of latency, jitter, loss and speed tests for trends over months; Home Assistant never deletes them, so they add about 10 to 15 MB a year. Off, history covers the last 10 days. See [Database Space](#database-space) |
+| Usage totals | off | Adds six sensors counting what IHM has sent. See [Usage Totals](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/DATA_AND_USAGE.md#usage-totals) |
+| Long-term statistics | off | Keeps hourly statistics of latency, jitter, loss and speed tests for trends over months; Home Assistant never deletes them, so they add about 10 to 15 MB a year. Off, history covers the last 10 days. See [Database Space](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/DATA_AND_USAGE.md#database-space) |
 | Speed test service | Off | Cloudflare, M-Lab NDT7 or LibreSpeed. See [Speed Testing](#speed-testing) |
 
 <picture>
@@ -116,13 +121,7 @@ Choosing a speed test service adds a second screen:
 
 The screen shows its working: the last test's speeds, what each test may
 use, the days between automatic tests, and the most they can use in any
-30 days. See [How Much Data Speed Tests Use](#how-much-data-speed-tests-use).
-
-The gateway, the three hops and DNS are always measured: they are what
-IHM is for, and they never reach beyond your ISP and DNS server. The
-internet reference is the one probe you can turn off. Off removes its
-three sensors and sends it no pings; choosing a provider again recreates
-them with the same ids, and their history returns.
+30 days. See [How Much Data Speed Tests Use](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/SPEED_TESTING.md#how-much-data-speed-tests-use).
 
 ### Internet Reference
 
@@ -140,6 +139,13 @@ Quad9's and OpenDNS's current terms could not be found
 ([ADR-015](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/ARCHITECTURE_DECISIONS.md#adr-015-internet-reference-ping-on-by-default-to-cloudflare)).
 A typed address must be a public IPv4 address. The traceroute also aims
 at the reference, so hops 1 to 3 lie on the path to it.
+
+It is the one probe you can turn off; the gateway, hops and DNS are
+always measured, and never reach beyond your ISP and DNS server. Off
+sends it no pings and removes its three sensors and Internet reachable,
+and speed tests report throughput and hop latency, with no internet
+latency and no grade. Choosing a provider again
+recreates the sensors with the same ids, and their history returns.
 
 ### Polling
 
@@ -160,16 +166,20 @@ automation:
           entity_id: sensor.internet_health_dns_latency
 ```
 
-Updating any one IHM entity runs a full poll for all of them.
+Updating any one measurement entity runs a full poll for all of them.
+Updating a speed test entity runs nothing; a test starts only from the
+Run speed test button or the automatic schedule, within the limits.
 
 ### Renaming
 
 Every entity starts with the device name, "Internet Health", so a new
-install creates ids like `sensor.internet_health_hop_2_latency_isp`. To
+install creates ids like `sensor.internet_health_hop_3_latency`. To
 use your own prefix, go to Settings > Devices & services > Devices, open
 **Internet Health**, select the pencil icon, enter a new name (for example
 "Network"), and accept the offer to rename the entity ids. You get
-`sensor.network_hop_2_latency_isp`, and the names on your dashboards follow.
+`sensor.network_hop_3_latency`, and the names on your dashboards follow.
+An install from a release that named hop 2 "(ISP)" keeps ids ending
+in `_isp`; a new install does not.
 There is no prefix setting: Home Assistant asks integrations to leave naming
 to this screen
 ([ADR-010](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/ARCHITECTURE_DECISIONS.md#adr-010-names-are-changed-by-renaming-the-device)).
@@ -196,102 +206,55 @@ Three per hop, for hops 1 (gateway), 2 (usually your ISP's first router) and 3 (
 
 | Sensor | Unit | Description |
 | -------- | ------ | ------------- |
-| Hop N latency | ms | Average round-trip time ping reported for this hop |
+| Hop N latency | ms | Average round-trip time of this poll's pings to the hop |
 | Hop N jitter | ms | Average change between consecutive ping round-trip times in this poll, as speed test sites measure it |
 | Hop N packet loss | % | Share of this poll's pings to the hop with no reply |
 | Internet latency, jitter, packet loss | ms, ms, % | The same three readings for the internet reference (attribute `reference_ip`). Not created when it is Off |
 | DNS latency | ms | Time for one uncached lookup at the DNS server |
-| Connection type | | Ethernet, Wi-Fi, Bridge or Virtual Ethernet, from the name of the interface the default route uses (attribute `interface`). Diagnostic |
+| Connection type | | Wi-Fi, Bridge, Virtual or Ethernet, as Linux reports the interface the default route uses (attribute `interface`); see [Known Limitations](#known-limitations). Diagnostic |
 | Install type | | How Home Assistant is installed, as HA reports it: Home Assistant OS, Supervised, Container, Core or Third-party container. Diagnostic |
 | Speed test download, upload | Mbit/s | Test data received or sent per second in the latest test. With a speed test service only |
-| Speed test idle latency | ms | Mean round trip before the test loads the line |
-| Speed test download latency, upload latency | ms | Mean round trip while that direction is loaded |
+| Speed test idle latency | ms | Mean round trip to the internet reference before the test loads the line. Needs the internet reference |
+| Speed test download latency, upload latency | ms | Mean round trip to the internet reference while that direction is loaded. Needs the internet reference |
+| Hop N latency during download, upload | ms | Mean round trip to the hop while that direction is loaded, in the latest test |
 | Speed test data used | MB | Data the latest test used, both directions |
-| Speed test download latency increase, upload latency increase | ms | Loaded minus idle latency in that direction: bufferbloat. See [Bufferbloat](#bufferbloat) |
-| Speed test bufferbloat grade | | A+ to F on Waveform's scale, from the larger of the two increases |
+| Speed test download latency increase, upload latency increase | ms | Loaded minus idle latency in that direction: bufferbloat. See [Bufferbloat](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/SPEED_TESTING.md#bufferbloat) |
+| Speed test bufferbloat grade | | A+ to F on Waveform's scale, from the larger of the two increases. Needs the internet reference |
 
-Hop sensors carry attributes: `hop_ip`, `reachable`, `address_type`
-(`private` for a home or internal block, `shared` for ISP-internal
-carrier-grade NAT space `100.64.x`, `public` for an internet address,
-from the address itself), `packets_sent`, `packets_received`,
-`hostname` (when the hop has one) and, with hop
-ownership on, `asn` and `as_name`. Speed test sensors carry `backend`,
-`server` and `tested_at`; download and upload also carry `ended_by`
-(`time`, or `data_limit` when the limit stopped that direction early) and
-`duration_s`, the seconds it was loaded; the bufferbloat grade carries
-`latency_increase_ms`, the larger increase it was read from. DNS
-latency carries `dns_server`, `success` and `dns_source`: `chosen`
-(picked in the options), `host` (the host's own server, from the
-Supervisor), `system` (this system's `/etc/resolv.conf`) or `fallback`
-(none found, so 1.1.1.1). The measurement sensors keep
-long-term statistics only with the *Long-term statistics* option on.
+| Sensors | Attributes |
+| --- | --- |
+| Hop | `hop_number`, `hop_ip`, `reachable`, `packets_sent`, `packets_received`, `hostname` (when the hop has one); `address_type`, from the address itself: `private` (home or internal), `shared` (ISP carrier-grade NAT, `100.64.x`) or `public`; with hop ownership on, `asn` and `as_name` |
+| Internet | `reference_ip`, `reachable`, `packets_sent`, `packets_received` |
+| DNS latency | `dns_server`, `success`, `dns_source`: `chosen` (in the options), `host` (the host's own server, from the Supervisor), `system` (`/etc/resolv.conf`) or `fallback` (none found, so 1.1.1.1) |
+| Speed test | `backend`, `server`, `tested_at`; download and upload add `ended_by` (`time`, or `data_limit` when the limit stopped that direction early) and `duration_s`, the seconds it was loaded; the bufferbloat grade adds `latency_increase_ms`, the increase it was read from |
 
-### Database Space
-
-Home Assistant keeps 10 days of every sensor's history, then deletes it.
-IHM's share holds at about 15 to 25 MB, depending on the options below,
-and does not grow. It scales with the recorder's `purge_keep_days`: keeping
-90 days holds about nine times as much.
-
-Only *Long-term statistics* grows the database, because Home Assistant
-never deletes statistics:
-
-| Long-term statistics | Added per year |
-| -------------------- | -------------- |
-| Off (default) | Nothing |
-| On | About 10 MB |
-| On, with a speed test service | About 14 MB |
-| On, with the internet reference Off | About 7.5 MB, or 12 MB with a speed test service |
-
-Figures are for Home Assistant's default SQLite database; MariaDB and
-PostgreSQL differ somewhat. Pings per target, the DNS server and hop
-ownership do not change them. `scripts/dev/measure_recorder_size.py`
-reproduces them ([REFERENCES.md § R28](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/REFERENCES.md#r28-database-space-measured)).
-
-### Usage Totals
-
-What IHM has sent since it was installed, so you can see what monitoring
-costs your network. Turn on *Usage totals* under Configure to add these
-six diagnostic sensors; turning it off removes them. IHM counts either
-way, so they show everything since install. They count up across
-restarts and reset only when the integration is removed.
-
-They keep no long-term statistics, which Home Assistant never deletes.
-Home Assistant still records their recent changes (10 days by default).
-To keep only the totals, exclude them from the recorder in
-`configuration.yaml`:
-
-```yaml
-recorder:
-  exclude:
-    entities:
-      - sensor.internet_health_pings_sent
-      - sensor.internet_health_traceroutes_run
-      - sensor.internet_health_dns_queries_sent
-      - sensor.internet_health_speed_tests_run
-      - sensor.internet_health_speed_test_data_downloaded
-      - sensor.internet_health_speed_test_data_uploaded
-```
-
-| Sensor | Unit | Counts |
-| -------- | ------ | -------- |
-| Pings sent | pings | Every ping to the gateway, the hops and the internet reference |
-| Traceroutes run | traceroutes | Each hop detection: at start, when the gateway changes, every 10 minutes while hops are missing, every hour once all are known, and after a cache reset |
-| DNS queries sent | queries | Latency probes, reverse lookups of hops, and hop ownership queries |
-| Speed tests run | tests | Every speed test started, failed ones included |
-| Speed test data downloaded, uploaded | MB | Data moved by every speed test, including data a failed test moved before it stopped |
+The measurement sensors keep long-term statistics only with the
+*Long-term statistics* option on.
 
 ### Binary Sensors
 
 | Sensor | On when |
 | -------- | --------- |
 | Gateway reachable | The gateway answers a ping |
-| Internet reachable | A DNS lookup succeeds |
+| Internet reachable | The internet reference answers a ping. Not created when it is Off |
+| DNS resolving | The DNS server answers a lookup, with or without an address for the name |
 
-A failure turns a sensor off only after two quick re-checks, 5 s apart,
-also fail, so one lost packet never shows as an outage. While off, IHM
-re-checks every 10 s, so recovery shows within about 10 s. While
-everything answers, nothing extra runs between polls.
+Each poll gives each sensor one result. A sensor turns off only after two
+re-checks, 5 s apart, also fail, so one lost packet never shows as an
+outage; until then it keeps its last state. While off it re-checks every
+10 s, so recovery shows within about 10 s. While everything answers,
+nothing runs between polls, and no re-check runs during a speed test.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    On --> Checking: no answer
+    Checking --> On: answer
+    Checking --> Off: 3rd miss in a row
+    Off --> On: answer
+    Checking: Checking<br/>shows its last state<br/>re-checks every 5 s
+    Off: Off<br/>re-checks every 10 s
+```
 
 ### Buttons
 
@@ -303,16 +266,18 @@ everything answers, nothing extra runs between polls.
 
 ## Speed Testing
 
-Optional, and off until you choose a service under Configure. Each
-test measures download, upload, latency at rest and latency while each
-direction is loaded (the difference is bufferbloat), plus the data the
-test used.
+Optional, and off until you choose a service under Configure. The
+service loads the line and reports download, upload and the data the
+test used. IHM measures latency itself, the same way for every service:
+it pings the internet reference and hops 1 to 3 at rest and while each
+direction is loaded (the difference is bufferbloat; see
+[Bufferbloat](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/SPEED_TESTING.md#bufferbloat)).
 
-| Service | Loaded latency | Who sees your public IP address |
-| --------- | ---------------- | ---------------------------------- |
-| Cloudflare | Per direction | Cloudflare, which says it truncates it to /24 (IPv4) or /48 (IPv6) |
-| M-Lab NDT7 | Download good, upload approximate | **M-Lab publishes it with every result, permanently**; you confirm this before first use |
-| LibreSpeed | Per direction | The volunteer server you are matched with |
+| Service | Who sees your public IP address |
+| --------- | ---------------------------------- |
+| Cloudflare | Cloudflare, which says it truncates it to /24 (IPv4) or /48 (IPv6) |
+| M-Lab NDT7 | **M-Lab publishes it with every result, permanently**; you confirm this before first use |
+| LibreSpeed | librespeed.org, for its server list, and every listed volunteer server, each asked once to choose the quickest |
 
 Every speed test shows the service your public IP address. Each
 option's description says so before you turn it on. IHM keeps to each
@@ -356,101 +321,30 @@ goes at once.
 
 One test runs at a time. A press, or a run that comes due, while a test
 is running is skipped and uses none of the day's tests or the budget; a
-skipped automatic test is tried the next night. Polls wait for a test to
-end, so the hop and DNS sensors never read the test's own load. Saving
-the options during a test applies them when the test ends.
+skipped automatic test is tried the next night. Polls and the reachable
+sensors' re-checks wait for a test to end, and a test waits for one
+already running, so only the speed test's own sensors read the test's
+load. Saving the options during a test applies
+them when the test ends.
 
-A failed test makes the speed test sensors unavailable and the button
-shows why; nothing reads 0 because a test failed. The last result
+A failed test makes the speed test sensors unavailable; nothing reads 0
+because a test failed. A press that runs at once says why in an error,
+and in a notification when a person pressed. An automatic test, or an
+M-Lab press from an automation, which waits a random time, says why in
+Home Assistant's log the first time tests fail in a row. The last result
 survives a restart.
 
-### How Much Data Speed Tests Use
-
-A few whole tests a month say more than many cut short, so IHM sizes
-each test to finish and spaces tests to fit your budget:
-
-1. **A full test** loads each direction for 10 seconds, so it moves
-   about 1.25 MB for every Mbit/s of download plus upload.
-2. **The automatic data limit** (*Data limit per test* 0, the default)
-   gives each direction what 10 seconds at the last test's speed used,
-   plus 25%, so a line up to a quarter faster still gets a whole test.
-   Each direction is at least 50 MB. The first test, with nothing to go
-   on, uses 500 MB, split evenly. A limit you set yourself is split
-   evenly, and on a fast line it can stop a direction early.
-3. **Never past the budget.** An automatic limit larger than the whole
-   budget is cut to fit it, keeping the slower direction whole.
-4. **Spacing.** With no budget, automatic tests run weekly. With one,
-   IHM counts how many tests at their limit the budget holds and spaces
-   them so no 30 days hold more, allowing for the 4-hour start window
-   and a clock change. So the budget never refuses an automatic test.
-5. **You see it.** The setup screen shows the working, and each
-   download and upload reading says whether time or the data limit
-   ended it (`ended_by`).
-
-<!-- Generated from Core's data_plan.py; tests/components/test_docs.py checks it. -->
-| Line (Mbit/s down/up) | A full test uses | Automatic limit | No budget | 10 GB budget | 50 GB budget |
-| --- | --- | --- | --- | --- | --- |
-| 100/10 | about 140 MB | 210 MB | weekly | daily | daily |
-| 300/20 | about 400 MB | 520 MB | weekly | every 2 days | daily |
-| 1000/40 | about 1300 MB | 1640 MB | weekly | every 6 days | every 2 days |
-| 2000/100 | about 2620 MB | 3290 MB | weekly | every 11 days | every 3 days |
-
-A 1000/40 line tested weekly uses about 1.3 GB a week; tested daily it
-would use about 39 GB in 30 days. The exact rules: [docs/SPEED_TEST_BACKENDS.md § Data Use](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/SPEED_TEST_BACKENDS.md#data-use).
-
-### Bufferbloat
-
-Bufferbloat is delay that builds up when a busy link queues traffic: a
-video call stutters while someone uploads photos. Each speed test
-measures latency at rest and while each direction is loaded; the
-difference is the **latency increase**, one sensor per direction. The
-**bufferbloat grade** reads the larger increase on
-[Waveform's published scale](https://www.waveform.com/tools/bufferbloat),
-as Waveform grades its own test:
-
-| Grade | Latency increase |
-| ------- | ------------------ |
-| A+ | under 5 ms |
-| A | under 30 ms |
-| B | under 60 ms |
-| C | under 200 ms |
-| D | under 400 ms |
-| F | 400 ms or more |
-
-Waveform: "Anything worse than a B may affect video calls, gaming, and
-other real-time applications." IHM measures latency as Waveform does:
-the mean of probes, loaded ones after the first 4 seconds of load
-([docs/SPEED_TEST_BACKENDS.md § How IHM Measures](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/SPEED_TEST_BACKENDS.md#how-ihm-measures)).
-On lines above about 500 Mbit/s, the first automatic test reaches its
-data limit within those 4 seconds and is measured whole; later tests
-run past them. An increase reads 0 when loaded latency is not above
-idle, as on Waveform, and grades A+. The two increase sensors show
-which direction set the grade.
-
-Between tests, hop latency shows bloat for free: hop 2 rising while the
-gateway stays flat points to a queue past your router
-([ADR-001](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/ARCHITECTURE_DECISIONS.md#adr-001-bufferbloat-is-measured-passively-in-ihm)).
-
-```yaml
-type: entities
-title: Bufferbloat
-entities:
-  - entity: sensor.internet_health_speed_test_bufferbloat_grade
-    name: Grade
-  - entity: sensor.internet_health_speed_test_download_latency_increase
-    name: Download increase
-  - entity: sensor.internet_health_speed_test_upload_latency_increase
-    name: Upload increase
-```
+Data use and the bufferbloat grade in detail:
+[docs/SPEED_TESTING.md](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/SPEED_TESTING.md).
 
 ## Network Path
 
 What IHM measures, each with its own sensors:
 
 ```text
-HA host ──> hop 1 (gateway) ──> hop 2 (ISP) ──> hop 3 (next router)
-   ├──────────────────────────────────────────> internet reference (1.1.1.1)
-   └──────────────────────────────────────────> DNS server
+HA host ──> hop 1 (gateway) ──> hop 2 ──> hop 3
+   ├─────────────────────────────────────────> internet reference (1.1.1.1)
+   └─────────────────────────────────────────> DNS server
 ```
 
 ## Dashboard Card
@@ -461,9 +355,9 @@ the browser: it learns of the card when the page loads.
 
 | Option | Default | Shows |
 | -------- | --------- | ------- |
-| Network status | on | Gateway and internet reachable, DNS latency, Refresh diagnostics |
-| Each hop | on | A card per hop (Gateway, ISP, Hop 3), then one titled Internet for the internet reference, each with its current latency, jitter and packet loss, and its address |
-| Hop layout | A card per hop | Or one combined card: a row each for the gateway, ISP, hop 3 and the internet reference, with latency, jitter, packet loss and address across |
+| Network status | on | Gateway reachable, internet reachable (with the internet reference On), DNS resolving, DNS latency, Refresh diagnostics |
+| Each hop | on | A card per hop (Gateway, Hop 2, Hop 3), then one titled Internet for the internet reference, each with its current latency, jitter and packet loss, and its address |
+| Hop layout | A card per hop | Or one combined card: a row each for the gateway, hop 2, hop 3 and the internet reference, with latency, jitter, packet loss and address across |
 | Latency graphs | on | Latency history for the hops and the internet reference, and DNS latency on its own graph |
 | Jitter graph | on | Jitter history for the hops and the internet reference |
 | Packet loss graph | on | Packet loss history for the hops and the internet reference |
@@ -482,15 +376,18 @@ The card's form shows and hides parts but keeps their order. To reorder
 sections or change anything else, generate the card as YAML and edit it:
 see [Your Own Order or Layout](#your-own-order-or-layout).
 
-Each measurement has its own row or line; there is no combined score
-([ADR-004](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/ARCHITECTURE_DECISIONS.md#adr-004-no-composite-health-sensors)).
-Disabled entities are left out, and so are the internet reference's when it is Off.
-The card shows in your Home Assistant language, as the rest of IHM does; a name you give an entity replaces its row name. Generated YAML is in the server's language. If the card fails to load, monitoring is
-unaffected. Design: [docs/DASHBOARD_CARD.md](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/DASHBOARD_CARD.md).
+- Each measurement has its own row or line; there is no combined score
+  ([ADR-004](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/ARCHITECTURE_DECISIONS.md#adr-004-no-composite-health-sensors)).
+- Disabled entities are left out, and so are the internet reference's
+  when it is Off.
+- The card uses your Home Assistant language; a name you give an entity
+  replaces its row name. Generated YAML is in the server's language.
+- If the card fails to load, monitoring is unaffected.
+- Design: [docs/DASHBOARD_CARD.md](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/DASHBOARD_CARD.md).
 
-The reachable sensors are connectivity sensors, and HA colors any binary
-sensor that is on in amber. The card keeps your theme's colors. For
-green, add this to your [theme](https://www.home-assistant.io/integrations/frontend/#defining-themes):
+HA colors any connectivity sensor that is on in amber, and the card
+keeps your theme's colors. For green, add this to your
+[theme](https://www.home-assistant.io/integrations/frontend/#defining-themes):
 
 ```yaml
 state-binary_sensor-connectivity-on-color: var(--green-color)
@@ -523,57 +420,8 @@ IHM is not set up or every part is off.
 
 ## Dashboard Examples
 
-Entity ids below are the ones a new install creates. More examples:
+Cards to copy, with the entity ids a new install creates:
 [docs/dashboard-examples.md](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/dashboard-examples.md).
-
-### Network Path at a Glance
-
-```yaml
-type: glance
-title: Network Path
-entities:
-  - entity: sensor.internet_health_hop_1_latency_gateway
-    name: Gateway
-  - entity: sensor.internet_health_hop_2_latency_isp
-    name: ISP
-  - entity: sensor.internet_health_hop_3_latency
-    name: Hop 3
-  - entity: sensor.internet_health_dns_latency
-    name: DNS
-```
-
-### Latency History
-
-```yaml
-type: history-graph
-title: Network Path Latency (24h)
-hours_to_show: 24
-entities:
-  - entity: sensor.internet_health_hop_1_latency_gateway
-    name: Gateway
-  - entity: sensor.internet_health_hop_2_latency_isp
-    name: ISP
-  - entity: sensor.internet_health_hop_3_latency
-    name: Hop 3
-  - entity: sensor.internet_health_dns_latency
-    name: DNS
-```
-
-### Status Card
-
-```yaml
-type: entities
-title: Internet Health Monitor
-entities:
-  - entity: binary_sensor.internet_health_gateway_reachable
-  - entity: binary_sensor.internet_health_internet_reachable
-  - type: divider
-  - entity: sensor.internet_health_hop_1_packet_loss_gateway
-  - entity: sensor.internet_health_hop_2_packet_loss_isp
-  - entity: sensor.internet_health_hop_2_jitter_isp
-  - type: divider
-  - entity: button.internet_health_refresh_diagnostics
-```
 
 ## Automation Examples
 
@@ -583,6 +431,18 @@ IHM sends no alerts of its own. This automation reports each internet
 outage once the connection is back, with how long it lasted; a message
 sent while the connection is down may never arrive. Swap the action for
 your phone's notify action to get it there.
+
+It needs the internet reference On: with it Off, Internet reachable does
+not exist and the automation never runs, with no error.
+
+```mermaid
+flowchart LR
+    ref{Internet reference} -->|On| ir[Internet reachable] --> report[Outage Report<br/>works as written]
+    ref -->|Off| none[No Internet reachable] --> dns[Trigger on<br/>DNS resolving instead]
+```
+
+To report DNS outages, or with the reference Off, use
+`binary_sensor.internet_health_dns_resolving` as the trigger.
 
 ```yaml
 automation:
@@ -608,8 +468,8 @@ reporting an outage.
 ## Requirements
 
 - Home Assistant 2026.10.0 or newer, on a Linux host (HA OS, Container, Supervised or Core)
-- `ip` and `ping` on the host (setup stops with an error naming any that are missing)
-- `traceroute` for hops 2 and 3 (without it, those sensors stay unknown)
+- `ping` where the system does not let IHM send pings itself (setup stops with an error if it is missing)
+- `traceroute` for hops 2 and 3 (without it, those sensors stay unknown and hop 1 is your default route's gateway)
 
 ## Known Limitations
 
@@ -638,6 +498,10 @@ reporting an outage.
   Trust a rise only when it carries on into the later hops and the
   internet reference
   ([REFERENCES.md § R29](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/REFERENCES.md#r29-reading-hop-latency-and-loss)).
+- **A poll is a snapshot.** Each target gets Pings per target echoes
+  (3 by default) one after another, a fraction of a second while it
+  answers, once a minute. Trouble between polls shows only if it lasts
+  into one.
 - **Packet loss moves in steps.** Each poll's loss is the share of its
   pings with no reply, so with the default 3 pings one lost reply reads
   33%. More Pings per target gives finer steps (10 pings, 10%) and a
@@ -651,7 +515,11 @@ reporting an outage.
   it. It shows how long your DNS server takes with a name it has not
   seen, and reads higher than a lookup answered from cache. A Pi-hole or
   AdGuard Home logs about one such query a minute, answered NXDOMAIN
-  (no such name), as expected.
+  (no such name), as expected. A reading of seconds can include your
+  DNS server retrying its own upstream query, which RFC 1035 spaces 2 to
+  5 seconds apart
+  ([REFERENCES.md § R14](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/REFERENCES.md#r14-dns-message-format));
+  compare it with hop and internet reference loss at the same moment.
 - **Auto-detect may time a local relay.** Outside HA OS and Supervised,
   auto-detect reads `/etc/resolv.conf`, which can name a relay on the
   same machine rather than your router or ISP's server: Docker's
@@ -664,16 +532,20 @@ reporting an outage.
   shows it.
 - **Fixed 60-second polling** (see [Polling](#polling)).
 - **IPv4 only.** IHM measures the IPv4 path. On a dual-stack connection,
-  IPv6 traffic may take a different route that IHM does not see.
+  IPv6 traffic may take a different route that IHM does not see,
+  including a speed test's own load, which Home Assistant may send over
+  IPv6.
 - **The default route only.** On a host with several network
   connections, IHM measures the one the host's internet traffic uses.
   To watch a specific host, use HA's Ping integration.
-- **Hop ownership** finds no owner for private or shared ISP addresses
-  (`10.x`, `100.64.x`), which many ISPs use on their first routers, and looks
-  up IPv4 hops only.
-- **Connection type in a container** is the container's own interface
-  unless it uses host networking (HA OS does), so Docker's default bridge
-  reads Ethernet even on a Wi-Fi host. Windows hosts report it unknown.
+- **Connection type is what Linux reports, not proof of a cable.**
+  Ethernet means an Ethernet-type adapter with hardware behind it: a
+  virtual machine's adapter on a Container or Core install, or a phone
+  tethered over USB, reads Ethernet too. On HA OS and Supervised, a
+  virtual machine reads Virtual. In a container without host networking
+  (HA OS uses host networking) it is the container's own interface, so
+  Docker's default bridge reads Virtual even on a Wi-Fi host. Windows
+  hosts report it unknown.
 
 ## Troubleshooting
 
@@ -692,16 +564,26 @@ then reload the integration. HA OS and the official container include them.
 - Some routers do not answer traceroute. While hops are missing, IHM traces
   again every 10 minutes, so hops that start answering appear on their own;
   the log says so once, not on every try.
-- A hop that stops answering is replaced when an hourly trace finds a
-  different router in its place, as after your ISP renumbers or reroutes.
-  A hop that still answers is kept, even when a trace passes a parallel
-  router.
+- Each trace, hourly once all hops are known, sets every hop to the
+  router that answered at its position, as after your ISP renumbers or
+  reroutes. A position with no answer keeps its router. How a trace
+  finds hops:
+  [docs/ARCHITECTURE.md § One Poll](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/ARCHITECTURE.md#one-poll).
+
+### Hop latency steps up or down
+
+If the step comes when the hop's address (`hop_ip`) changes, IHM is
+measuring a different router: your ISP rerouted, or runs parallel
+routers there that traces name in turn. The sensor's history shows the
+address at each reading.
 
 ### Gateway reachable is off, or no gateway is detected
 
 IHM reads the host's default route every poll, so a router that comes up
 after Home Assistant, or a new one, is found within a minute. Check that the
-host has one (`ip route show default`).
+host has one (`ip route show default`). Without one, Gateway reachable
+pings the first router a trace finds, and is off only when no trace has
+found one either.
 
 ### Reporting a problem
 
@@ -733,21 +615,8 @@ Assistant (Linux): see
 
 ## Development
 
-```bash
-# Clone the repository
-git clone https://github.com/solentlabs/internet_health_monitor.git
-cd internet_health_monitor
-
-# Set up development environments (needs uv: https://docs.astral.sh/uv/)
-make setup           # .venv: oldest supported HA (2026.10.x), Python 3.14
-make setup-current   # .venv-current: newest HA the test harness supports
-
-# Run tests on both HA versions
-make test-all
-
-# Run linting
-make check
-```
+Setting up, testing and checks:
+[docs/GETTING_STARTED.md](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/GETTING_STARTED.md).
 
 ## Related Solent Labs Projects
 

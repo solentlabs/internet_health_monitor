@@ -1,11 +1,11 @@
-"""DNS latency probe: one UDP query to a chosen server, timed on a worker thread.
+"""DNS latency probe: one UDP query to a chosen server, through the timed exchange.
 
 Message format per RFC 1035 § 4.1 (docs/REFERENCES.md § R14). The name is
 random, so no cache can answer and the server resolves it each time; the
-expected answer is NXDOMAIN. The exchange runs on a worker thread with a
-blocking socket, so time the event loop spends elsewhere is not counted
-(docs/ARCHITECTURE_DECISIONS.md § ADR-019). Standard library only, so it
-behaves the same on every OS.
+expected answer is NXDOMAIN. The query goes through the one timed exchange on a
+worker thread, kernel-stamped on Linux, so time the event loop spends elsewhere
+is not counted (docs/ARCHITECTURE_DECISIONS.md § ADR-019). Standard library
+only, so it behaves the same on every OS.
 """
 
 from __future__ import annotations
@@ -15,7 +15,8 @@ import ipaddress
 import secrets
 import socket
 import struct
-import time
+
+from .timed_exchange import Reply, enable_kernel_stamps, exchange
 
 DNS_PORT = 53
 RCODE_NOERROR = 0
@@ -91,41 +92,33 @@ def parse_txt_answers(data: bytes) -> list[str]:
     return answers
 
 
-_MAX_REPLY = 65535
-_LAST_WAIT_S = 0.001  # past the deadline, one short wait that ends in a timeout
-
-
 def _exchange_blocking(
     server: str, port: int, query: bytes, query_id: int, timeout_s: float
-) -> tuple[int, bytes, float] | None:
-    """Send query and wait for its reply on this thread; return (rcode, reply, elapsed ms), or None."""
+) -> tuple[int, Reply] | None:
+    """Send query and wait for its reply on this thread; return (rcode, reply), or None."""
     family = socket.AF_INET6 if ipaddress.ip_address(server).version == 6 else socket.AF_INET
     with socket.socket(family, socket.SOCK_DGRAM) as sock:
         try:
-            sock.connect((server, port))
-            sent_at = time.perf_counter()
-            sock.send(query)
-            deadline = sent_at + timeout_s
-            while True:  # skip replies to other queries until ours arrives or the deadline passes
-                sock.settimeout(max(deadline - time.perf_counter(), _LAST_WAIT_S))
-                data = sock.recv(_MAX_REPLY)
-                received_at = time.perf_counter()
-                rcode = parse_rcode(data, query_id)
-                if rcode is not None:
-                    return rcode, data, (received_at - sent_at) * 1000
-        except OSError:  # includes TimeoutError, and a refused or unreachable port
+            sock.connect((server, port))  # connected, so a refused port ends the exchange
+        except OSError:
             return None
+        stamped = enable_kernel_stamps(sock)
+        reply = exchange(sock, query, None, lambda data: parse_rcode(data, query_id) is not None, timeout_s, stamped)
+    if reply is None:
+        return None
+    rcode = parse_rcode(reply.data, query_id)
+    return (rcode, reply) if rcode is not None else None
 
 
-async def _exchange(server: str, name: str, qtype: int, timeout_s: float, port: int) -> tuple[int, bytes, float] | None:
-    """Send one query off the event loop; return (rcode, reply, elapsed ms), or None on timeout or error."""
+async def _exchange(server: str, name: str, qtype: int, timeout_s: float, port: int) -> tuple[int, Reply] | None:
+    """Send one query off the event loop; return (rcode, reply), or None on timeout or error."""
     query_id = secrets.randbelow(0x10000)
     return await asyncio.to_thread(
         _exchange_blocking, server, port, build_query(query_id, name, qtype), query_id, timeout_s
     )
 
 
-async def query_time_ms(server: str, timeout_s: float, port: int = DNS_PORT) -> float | None:
+async def timed_query(server: str, timeout_s: float, port: int = DNS_PORT) -> Reply | None:
     """Time one resolution at server; None if it fails, errors or times out.
 
     NOERROR and NXDOMAIN both mean the server finished resolving the name.
@@ -133,7 +126,7 @@ async def query_time_ms(server: str, timeout_s: float, port: int = DNS_PORT) -> 
     result = await _exchange(server, probe_name(), QTYPE_A, timeout_s, port)
     if result is None or result[0] not in (RCODE_NOERROR, RCODE_NXDOMAIN):
         return None
-    return result[2]
+    return result[1]
 
 
 async def query_txt(server: str, name: str, timeout_s: float, port: int = DNS_PORT) -> list[str] | None:
@@ -142,6 +135,6 @@ async def query_txt(server: str, name: str, timeout_s: float, port: int = DNS_PO
     if result is None or result[0] not in (RCODE_NOERROR, RCODE_NXDOMAIN):
         return None
     try:
-        return parse_txt_answers(result[1]) if result[0] == RCODE_NOERROR else []
+        return parse_txt_answers(result[1].data) if result[0] == RCODE_NOERROR else []
     except (ValueError, struct.error):
         return None

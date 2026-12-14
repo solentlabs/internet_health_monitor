@@ -1,4 +1,4 @@
-"""Binary sensor platform: gateway and internet reachability."""
+"""Binary sensor platform: Gateway reachable, Internet reachable, DNS resolving."""
 
 from __future__ import annotations
 
@@ -44,6 +44,12 @@ BINARY_SENSORS: tuple[ReachabilityEntityDescription, ...] = (
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
         target="internet",
     ),
+    ReachabilityEntityDescription(
+        key="dns_resolving",
+        translation_key="dns_resolving",
+        device_class=BinarySensorDeviceClass.CONNECTIVITY,
+        target="dns",
+    ),
 )
 
 
@@ -52,9 +58,11 @@ async def async_setup_entry(
     entry: InternetHealthConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Add the gateway and internet reachability sensors."""
+    """Add a sensor per target the coordinator watches; no Internet reachable while the reference is Off."""
     coordinator = entry.runtime_data.coordinator
-    async_add_entities(ReachabilitySensor(coordinator, d) for d in BINARY_SENSORS)
+    async_add_entities(
+        ReachabilitySensor(coordinator, d) for d in BINARY_SENSORS if d.target in coordinator.reachability
+    )
 
 
 class ReachabilitySensor(InternetHealthEntity[InternetHealthCoordinator], BinarySensorEntity):

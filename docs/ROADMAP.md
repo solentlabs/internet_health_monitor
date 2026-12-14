@@ -26,7 +26,7 @@ A Solent Labs project, alongside Cable Modem Monitor.
 1. **Zero-config auto-detection** - Gateway, DNS, ISP hops discovered automatically
 2. **Multi-hop network path visibility** - Latency at each hop (1, 2, 3+) - unique in HA ecosystem
 3. **Bandwidth testing you control** - Whole tests over frequent ones: automatic tests spaced to fit your data budget (weekly without one), each sized from the last result, with the working shown; a button; a daily limit and an optional 30-day data budget
-4. **Bufferbloat, graded and localized** - Latency increase under load per direction and Waveform's grade from each speed test; hop latency between tests shows where a queue sits
+4. **Bufferbloat, graded and localized** - Latency increase under load per direction and Waveform's grade from each speed test; hop latency during each test and between tests shows where along the path latency rises
 5. **Pluggable backends** - User picks the speed test service; each is a drop-in module that keeps to its provider's terms (docs/SPEED_TEST_BACKENDS.md)
 6. **Unified configuration** - One integration, one options flow, done
 7. **Correlation-ready** - Stable entity ids and units, combined with other integrations in HA (ADR-002)

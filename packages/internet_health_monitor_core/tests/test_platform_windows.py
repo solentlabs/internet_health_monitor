@@ -33,9 +33,9 @@ TRACE_CASES = [
 
 # echo reply -> ping result
 PING_CASES = [
-    ("reply",     (IP_SUCCESS, "192.168.1.1", 2),        (True, 2.0)),
-    ("sub-ms",    (IP_SUCCESS, "192.168.1.1", 0),        (True, 0.0)),
-    ("timed out", (IP_REQ_TIMED_OUT, None, None),        (False, None)),
+    ("reply",     (IP_SUCCESS, "192.168.1.1", 2),        (True, 2.0, None)),
+    ("sub-ms",    (IP_SUCCESS, "192.168.1.1", 0),        (True, 0.0, None)),
+    ("timed out", (IP_REQ_TIMED_OUT, None, None),        (False, None, None)),
 ]
 # fmt: on
 
@@ -82,9 +82,11 @@ async def test_trace_stops_at_target() -> None:
 
 
 @pytest.mark.parametrize(("description", "reply", "expected"), PING_CASES, ids=[c[0] for c in PING_CASES])
-async def test_ping(description: str, reply: tuple, expected: tuple[bool, float | None]) -> None:
-    """Only IP_SUCCESS is a reply; RTT is Windows' whole-millisecond value."""
-    assert await WindowsPlatform(FakeIpHelper(reply=reply)).ping("192.168.1.1", 2) == expected
+async def test_ping(description: str, reply: tuple, expected: tuple[bool, float | None, None]) -> None:
+    """Only IP_SUCCESS is a reply; RTT is Windows' whole-millisecond value, not timed by Core."""
+    platform = WindowsPlatform(FakeIpHelper(reply=reply))
+    assert await platform.ping("192.168.1.1", 2) == expected
+    assert platform.ping_method == "icmp_send_echo"
 
 
 @pytest.mark.parametrize("method", ["ping", "trace"])
@@ -92,7 +94,7 @@ async def test_api_error_is_no_reply(method: str) -> None:
     """An OSError from the API counts as no reply."""
     platform = WindowsPlatform(FakeIpHelper(error=OSError("boom")))
     result = await getattr(platform, method)("192.168.1.1", 2 if method == "ping" else 3)
-    assert result == ((False, None) if method == "ping" else {})
+    assert result == ((False, None, None) if method == "ping" else {})
 
 
 @pytest.mark.parametrize(("servers", "expected"), [(["192.168.1.1", "1.1.1.1"], "192.168.1.1"), ([], None)])

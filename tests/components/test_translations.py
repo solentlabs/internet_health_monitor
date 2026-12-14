@@ -53,6 +53,7 @@ _ALLOW_IDENTICAL = frozenset(
         "Ethernet",
         "Interface",
         "Server",
+        "Virtual",
         "Wi-Fi",
         "pings",
         "tests",

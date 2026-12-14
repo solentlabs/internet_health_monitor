@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from functools import partial
@@ -20,7 +21,6 @@ from homeassistant.helpers.event import async_call_later, async_track_point_in_u
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
-from homeassistant.util.ssl import SSL_ALPN_HTTP11, SSLCipherList, client_context
 
 from solentlabs.internet_health_monitor_core.data_plan import automatic_limit, every_days
 from solentlabs.internet_health_monitor_core.network_diagnostics import NetworkDiagnostics, NetworkDiagnosticsResult
@@ -57,10 +57,7 @@ NOTIFICATION_ID = f"{DOMAIN}_speed_test"
 # homeassistant.update_entity from an automation (.github/README.md § Polling).
 SCAN_INTERVAL = timedelta(seconds=POLL_INTERVAL_S)
 
-# A reload waits for a running test at most this long: a test ends by its own timeout.
-SPEED_TEST_UNLOAD_WAIT_S = SPEED_TEST_TIMEOUT_S
-
-ReachabilityTarget = Literal["gateway", "internet"]
+ReachabilityTarget = Literal["gateway", "internet", "dns"]
 # What async_call_later accepts; HassJob is invariant in its return type.
 type QuickCheckJob = HassJob[[datetime], Coroutine[Any, Any, None] | None]
 
@@ -97,7 +94,7 @@ class InternetHealthCoordinator(DataUpdateCoordinator[NetworkDiagnosticsResult])
         entry: InternetHealthConfigEntry,
         diagnostics: NetworkDiagnostics,
         usage: UsageTracker,
-        targets: tuple[ReachabilityTarget, ...] = ("gateway", "internet"),
+        targets: tuple[ReachabilityTarget, ...] = ("gateway", "internet", "dns"),
     ) -> None:
         """Poll every SCAN_INTERVAL, adding what each poll sends to *usage*; track reachability of *targets*."""
         super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN, update_interval=SCAN_INTERVAL)
@@ -107,6 +104,9 @@ class InternetHealthCoordinator(DataUpdateCoordinator[NetworkDiagnosticsResult])
         self.reachability: dict[ReachabilityTarget, Reachability] = {t: Reachability() for t in targets}
         self._pending: dict[ReachabilityTarget, CALLBACK_TYPE] = {}
         self._unloaded = False  # a check or poll still running at unload must not schedule another
+        self._measuring = 0  # polls and quick checks sending now; a speed test waits for them
+        self._quiet = asyncio.Event()
+        self._quiet.set()
         entry.async_on_unload(self._cancel_checks)
 
     def _cancel_checks(self) -> None:
@@ -129,25 +129,55 @@ class InternetHealthCoordinator(DataUpdateCoordinator[NetworkDiagnosticsResult])
             self._pending[target] = async_call_later(self.hass, delay, job)
 
     async def _async_quick_check(self, target: ReachabilityTarget, _now: datetime) -> None:
-        """One gateway ping or one DNS query, then show the result."""
+        """One ping to the gateway or the internet reference, or one DNS query, then show the result."""
         self._pending.pop(target, None)
-        check = self.diagnostics.check_gateway if target == "gateway" else self.diagnostics.check_internet
-        ok = await check()
+        await self._wait_for_speed_test()
+        checks = {
+            "gateway": self.diagnostics.check_gateway,
+            "internet": self.diagnostics.check_internet,
+            "dns": self.diagnostics.check_dns,
+        }
+        with self._measuring_now():
+            ok = await checks[target]()
         if self._unloaded:
-            return  # unloaded while the check ran
+            return  # unloaded while a test or the check ran
         self._observe(target, ok)
         self.usage.add_probes(self.diagnostics.counts)
         self.async_update_listeners()
 
+    async def _wait_for_speed_test(self) -> None:
+        """Wait out a running speed test: polls and quick checks measure the connection, not its load (ADR-012).
+
+        The caller starts measuring with no await after this returns, so no test can start in between.
+        """
+        runtime = getattr(self.config_entry, "runtime_data", None)  # absent during the first refresh
+        while runtime and runtime.speed_test and runtime.speed_test.running:
+            if not await runtime.speed_test.async_wait_for_test():
+                return  # a test past its timeout: measure anyway
+
+    @contextmanager
+    def _measuring_now(self) -> Iterator[None]:
+        """Mark a poll or quick check as sending, so a speed test starting now waits for it."""
+        self._measuring += 1
+        self._quiet.clear()
+        try:
+            yield
+        finally:
+            self._measuring -= 1
+            if not self._measuring:
+                self._quiet.set()
+
+    async def async_wait_quiet(self) -> None:
+        """Return once no poll or quick check is sending (each is bounded by its own timeouts)."""
+        await self._quiet.wait()
+
     @override
     async def _async_update_data(self) -> NetworkDiagnosticsResult:
         """Run one poll; a failure marks entities unavailable until the next success."""
-        # A poll due during a speed test runs when it ends: it measures the connection, not the test's load.
-        runtime = getattr(self.config_entry, "runtime_data", None)  # absent during the first refresh
-        if runtime and runtime.speed_test:
-            await runtime.speed_test.async_wait_for_test()
+        await self._wait_for_speed_test()
         try:
-            result = await self.diagnostics.run_diagnostics()
+            with self._measuring_now():
+                result = await self.diagnostics.run_diagnostics()
         except Exception as err:  # a failed poll still sent its probes; finally counts them
             raise UpdateFailed(
                 translation_domain=DOMAIN,
@@ -156,7 +186,11 @@ class InternetHealthCoordinator(DataUpdateCoordinator[NetworkDiagnosticsResult])
             ) from err
         finally:
             self.usage.add_probes(self.diagnostics.counts)
-        observed = {"gateway": result.gateway_reachable, "internet": result.dns_success}
+        observed = {
+            "gateway": result.gateway_reachable,
+            "internet": result.internet is not None and result.internet.reachable,
+            "dns": result.dns_success,
+        }
         for target in self.reachability:
             self._observe(target, observed[target])
         return result
@@ -308,12 +342,25 @@ class SpeedTestCoordinator(DataUpdateCoordinator[SpeedTestResult | None]):
         self._runs.append(run)
         return run
 
-    async def async_wait_for_test(self) -> None:
-        """Return when no test is running, or after SPEED_TEST_UNLOAD_WAIT_S."""
+    @property
+    def running(self) -> bool:
+        """A test is moving data now."""
+        return self._running
+
+    async def async_wait_for_test(self) -> bool:
+        """Return True when no test is running, or False after SPEED_TEST_TIMEOUT_S: a test ends by its own timeout.
+
+        The time counts from the test's start: a test first waits for a poll or quick check already
+        sending, and that wait ends by the poll's and check's own timeouts.
+        """
+        if self._running:
+            await self.config_entry.runtime_data.coordinator.async_wait_quiet()
         try:
-            await asyncio.wait_for(self._idle.wait(), SPEED_TEST_UNLOAD_WAIT_S)
+            await asyncio.wait_for(self._idle.wait(), SPEED_TEST_TIMEOUT_S)
         except TimeoutError:
-            _LOGGER.warning("A speed test is still running after %d s; not waiting for it", SPEED_TEST_UNLOAD_WAIT_S)
+            _LOGGER.warning("A speed test is still running after %d s; not waiting for it", SPEED_TEST_TIMEOUT_S)
+            return False
+        return True
 
     def _check_limits(self, now: float, automated: bool, limit_mb: int) -> None:
         """Refuse a run past Tests per day, the data budget, or, for M-Lab, its automated limit (R9)."""
@@ -402,10 +449,13 @@ class SpeedTestCoordinator(DataUpdateCoordinator[SpeedTestResult | None]):
         self._idle.clear()
         try:
             self.usage.add_speed_test_run()
+            # A poll or quick check already sending finishes first; new ones wait for this test (ADR-012).
+            await self.config_entry.runtime_data.coordinator.async_wait_quiet()
             await self.async_refresh()
             if self._unloaded:
                 return  # unload stopped waiting for this test: HA dropped the entry's runtime data
             if self.last_update_success and self.data:
+                self.usage.add_speed_test_pings(self.data.pings_sent)
                 self.usage.add_speed_test_data(self.data.downloaded_mb, self.data.uploaded_mb)
                 self._last_mb = self.data.downloaded_mb + self.data.uploaded_mb
             run["mb"] = round(self._last_mb, 1)
@@ -429,16 +479,24 @@ class SpeedTestCoordinator(DataUpdateCoordinator[SpeedTestResult | None]):
         await self._async_test(run)
 
     @override
+    async def async_request_refresh(self) -> None:
+        """Start nothing: an entity update must not run a test; async_run keeps to the limits."""
+
+    @override
     async def _async_update_data(self) -> SpeedTestResult | None:
-        """Run the test with HA's shared web session (inject-websession); probes verify servers as it does."""
+        """Run the test with HA's shared web session (inject-websession), pinging what the last poll found."""
+        diagnostics = self.config_entry.runtime_data.diagnostics
         try:
-            # The probes' own session verifies servers with the context the shared one uses (ADR-019).
-            probe_ssl = client_context(SSLCipherList.PYTHON_DEFAULT, SSL_ALPN_HTTP11)
             return await run_speed_test(
-                self.backend, async_get_clientsession(self.hass), self._limit, probe_ssl=probe_ssl
+                self.backend,
+                async_get_clientsession(self.hass),
+                self._limit,
+                diagnostics.speed_test_targets(),
+                diagnostics.platform,
             )
         except SpeedTestError as err:
-            # The data a failed test moved still counts against the user's cap.
+            # The data a failed test moved and the pings it sent still count in the usage totals.
+            self.usage.add_speed_test_pings(err.pings_sent)
             self.usage.add_speed_test_data(err.downloaded_mb, err.uploaded_mb)
             self._last_mb = err.downloaded_mb + err.uploaded_mb
             self._failure = str(err)

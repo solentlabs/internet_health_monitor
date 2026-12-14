@@ -34,9 +34,10 @@ GERMAN: dict[str, Any] = json.loads((FRONTEND.parents[1] / "translations" / "de.
 
 GATEWAY_REACHABLE = "binary_sensor.internet_health_gateway_reachable"
 INTERNET_REACHABLE = "binary_sensor.internet_health_internet_reachable"
+DNS_RESOLVING = "binary_sensor.internet_health_dns_resolving"
 DNS_LATENCY = "sensor.internet_health_dns_latency"
 REFRESH = "button.internet_health_refresh_diagnostics"
-SUFFIX = {1: "_gateway", 2: "_isp", 3: ""}
+SUFFIX = {1: "_gateway", 2: "", 3: ""}
 
 
 def _hop(hop: int, metric: str) -> str:
@@ -46,7 +47,7 @@ def _hop(hop: int, metric: str) -> str:
 
 def _graph(title: str, metric: str) -> dict[str, Any]:
     """A default path graph: one line per hop, named for the hop, then the internet reference."""
-    lines = [{"entity": _hop(h, metric), "name": n} for h, n in ((1, "Gateway"), (2, "ISP"), (3, "Hop 3"))]
+    lines = [{"entity": _hop(h, metric), "name": n} for h, n in ((1, "Gateway"), (2, "Hop 2"), (3, "Hop 3"))]
     lines.append({"entity": f"sensor.internet_health_internet_{metric}", "name": "Internet"})
     return {"type": "history-graph", "title": title, "hours_to_show": 24, "entities": lines}
 
@@ -86,12 +87,13 @@ DEFAULT_CARD: dict[str, Any] = {
             "entities": [
                 {"entity": GATEWAY_REACHABLE, "name": "Gateway"},
                 {"entity": INTERNET_REACHABLE, "name": "Internet"},
+                {"entity": DNS_RESOLVING, "name": "DNS"},
                 {"entity": DNS_LATENCY, "name": "DNS latency"},
                 {"entity": REFRESH, "name": "Refresh"},
             ],
         },
         _hop_card(1, "Gateway"),
-        _hop_card(2, "ISP"),
+        _hop_card(2, None),
         _hop_card(3, None),
         _reference_card(),
         _graph("Hop latency", "latency"),
@@ -106,7 +108,7 @@ DEFAULT_CARD: dict[str, Any] = {
     ],
 }
 
-HOPS = ["Hop 1 · Gateway", "Hop 2 · ISP", "Hop 3", "Internet"]
+HOPS = ["Hop 1 · Gateway", "Hop 2", "Hop 3", "Internet"]
 STATUS = "Network Status"
 GRAPHS = ["Hop latency", "DNS latency", "Jitter", "Packet loss"]
 NO_JITTER = ["Hop latency", "DNS latency", "Packet loss"]
@@ -177,7 +179,7 @@ async def test_layout_uses_registry_ids_names_and_skips_disabled(hass: HomeAssis
     graph = (await _card(hass))["cards"][5]
     assert graph["entities"] == [
         {"entity": "sensor.my_router", "name": "My router"},
-        {"entity": _hop(2, "latency"), "name": "ISP"},
+        {"entity": _hop(2, "latency"), "name": "Hop 2"},
         {"entity": "sensor.internet_health_internet_latency", "name": "Internet"},
     ]
 
@@ -470,11 +472,18 @@ async def test_speed_test_part_appears_with_a_backend(hass: HomeAssistant, setup
     await setup_entry(speed_test_backend="cloudflare")
     card = await _card(hass)
     speed, run, grade, directions, throughput = card["cards"][-5:]
-    assert (speed["title"], speed["entities"][0], speed["entities"][-2:]) == (
+    assert (speed["title"], speed["entities"][0], speed["entities"][-1]) == (
         "Speed test",
         {"entity": f"{SENSOR}download", "name": "Download"},
-        [{"entity": f"{SENSOR}upload_latency", "name": "Upload latency"}, LAST_TEST],
+        LAST_TEST,
     )
+    # After the reference's readings, each hop while loaded, in path order: where a rise starts.
+    upload = [row["entity"] for row in speed["entities"]].index(f"{SENSOR}upload_latency")
+    assert speed["entities"][upload + 1 : -1] == [
+        {"entity": f"sensor.internet_health_hop_{hop}_latency_during_{direction}{suffix}", "name": f"{place} {during}"}
+        for direction, during in (("download", "during download"), ("upload", "during upload"))
+        for hop, place, suffix in ((1, "Gateway", "_gateway"), (2, "Hop 2", ""), (3, "Hop 3", ""))
+    ]
     # One test's data use says little on its own; usage totals carry the running total.
     assert f"{SENSOR}data_used" not in {row["entity"] for row in speed["entities"]}
     # Its own button card, as Cable Modem Monitor's Restart: an entities row's button skips the
@@ -506,6 +515,18 @@ async def test_disabled_sensor_has_no_gauge(hass: HomeAssistant, setup_entry: Se
     assert card["cards"][-2] == {"type": "horizontal-stack", "cards": [DOWNLOAD_GAUGE]}
 
 
+async def test_disabled_throughput_has_no_graph(hass: HomeAssistant, setup_entry: SetupEntry) -> None:
+    """With download and upload disabled, the throughput graph is left out: a part with no entities is."""
+    entry = await setup_entry(speed_test_backend="cloudflare")
+    registry = er.async_get(hass)
+    for key in ("speed_test_download", "speed_test_upload"):
+        disabled = entity_id(hass, "sensor", entry, key)
+        assert disabled
+        registry.async_update_entity(disabled, disabled_by=er.RegistryEntryDisabler.USER)
+    card = await _card(hass)
+    assert all(part.get("entities") != [] for part in card["cards"])
+
+
 async def test_card_import_failure_does_not_stop_monitoring(
     hass: HomeAssistant, setup_entry: SetupEntry, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -530,7 +551,7 @@ async def test_card_import_failure_does_not_stop_monitoring(
 COMBINED = """| | Latency | Jitter | Loss | Address |
 |:--|--:|--:|--:|:--|
 | <ha-icon icon="mdi:router-wireless"></ha-icon> Gateway | 1.2 ms | 0.30 ms | 0.0 % | 192.168.1.1 |
-| <ha-icon icon="mdi:wan"></ha-icon> ISP | 8.5 ms | 1.10 ms | 0.0 % | 10.0.0.1 |
+| <ha-icon icon="mdi:wan"></ha-icon> Hop 2 | 8.5 ms | 1.10 ms | 0.0 % | 10.0.0.1 |
 | <ha-icon icon="mdi:server-network"></ha-icon> Hop 3 | 12.4 ms | 2.00 ms | 33.3 % | 198.51.100.1 |
 | <ha-icon icon="mdi:earth"></ha-icon> Internet | 15.2 ms | 0.40 ms | 0.0 % | 1.1.1.1 |"""
 
@@ -542,6 +563,13 @@ async def test_combined_path_card_renders(hass: HomeAssistant, setup_entry: Setu
     path = card["cards"][1]
     assert (path["type"], path["title"]) == ("markdown", "Network path")
     assert Template(path["content"], hass).async_render(parse_result=False) == COMBINED
+
+
+async def test_status_has_no_internet_row_when_reference_off(hass: HomeAssistant, setup_entry: SetupEntry) -> None:
+    """With the internet reference off, the status card has no Internet row."""
+    await setup_entry(internet_reference="off")
+    status = (await _card(hass))["cards"][0]
+    assert [row["name"] for row in status["entities"]] == ["Gateway", "DNS", "DNS latency", "Refresh"]
 
 
 async def test_combined_path_card_leaves_out_the_reference_when_off(
@@ -563,7 +591,7 @@ async def test_combined_path_card_shows_dashes_until_measured(
     await setup_entry()
     path = (await _card(hass, {"hop_layout": "table"}))["cards"][1]
     rendered = Template(path["content"], hass).async_render(parse_result=False)
-    assert rendered.splitlines()[3] == '| <ha-icon icon="mdi:wan"></ha-icon> ISP | – | – | – | – |'
+    assert rendered.splitlines()[3] == '| <ha-icon icon="mdi:wan"></ha-icon> Hop 2 | – | – | – | – |'
     assert "unknown" not in rendered and "None" not in rendered
 
 
