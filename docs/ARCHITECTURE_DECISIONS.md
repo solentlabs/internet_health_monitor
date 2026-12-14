@@ -1016,14 +1016,13 @@ would not be timed alike.
 **Trade-offs:** Core owns its echo code and its tests. Cable Modem Monitor pings through icmplib;
 the two projects time pings differently.
 
-**To settle before Accepted:**
+**Bench:** on one Linux host, not WSL, echoes interleaved by method to
+the gateway, a far hop and the internet reference. The socket's mean
+round trip and jitter (ADR-009) agree with the `ping` command's: each
+difference is below either method's jitter (REFERENCES.md § R38).
 
-1. A bench on one Linux host, not WSL: echoes interleaved by method to
-   the gateway, a far hop and the internet reference, comparing the
-   mean round trip and jitter (ADR-009) of the socket against the
-   `ping` command.
-2. Kernel send stamps on real adapters (REFERENCES.md, Open
-   Verification Item 12).
+**To settle before Accepted:** kernel send stamps on real adapters
+(REFERENCES.md, Open Verification Item 12).
 
 **Constraint:** On Linux, every reading Core times itself goes through
 the one timed exchange; the socket is used only after the bench shows

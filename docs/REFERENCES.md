@@ -929,6 +929,21 @@ tested.
 | Container as root without `CAP_NET_RAW` | 20/20 | refused (EPERM) |
 | WSL as a normal user, `ping_group_range` `1 0` | refused (EACCES) | refused (EPERM) |
 
+- Bench 2026-12-14 [V, local run], `scripts/dev/bench_icmp.py` on a
+  NixOS 26.11 VM (one virtual adapter), unprivileged ICMP socket: 200
+  rounds per target, Core's socket and `ping -c 1` interleaved, the
+  first alternating each round. Every socket reading was timed by the
+  driver's send stamp (R37). Socket minus command:
+
+| Target | Mean (socket, command) | Mean difference | Median difference | Jitter (socket, command) | Lost (socket, command) |
+| ------ | ------ | ------ | ------ | ------ | ------ |
+| Gateway | 0.490, 0.577 ms | -0.087 ms | -0.035 ms | 0.092, 0.174 ms | 0, 0 |
+| Hop 2 (carrier-grade NAT) | 8.519, 8.646 ms | -0.127 ms | +0.006 ms | 1.708, 1.523 ms | 0, 1 |
+| 1.1.1.1 | 17.100, 17.000 ms | +0.100 ms | +0.140 ms | 1.498, 1.616 ms | 2, 0 |
+
+  Each mean and median differs by less than either method's jitter at
+  that target.
+
 ## R39. ICMP echo messages
 
 - RFC 792 (<https://www.rfc-editor.org/rfc/rfc792.txt>), "Echo or Echo
@@ -1004,7 +1019,7 @@ Legal Provisions (BCP 78). **Cite only:** text.
 6. Whether camera live view is relayed through the vendor cloud
    (USE_CASES.md § Motivating Case).
 7. Core's ICMP socket against the `ping` command on one Linux host:
-   mean round trip and jitter (ADR-023).
+   done 2026-12-14, readings agree (R38, ADR-023).
 8. The bufferbloat grade before and after IHM's own probes, on one
    connection (ADR-017).
 9. A packet capture of one speed test on the HA host: whether HTTP
