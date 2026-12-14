@@ -39,13 +39,13 @@ YAML. One schema in `dashboard.py` validates all three.
 
 | Option | Default | Shows |
 | -------- | --------- | ------- |
-| `include_status` | true | Network Status card: gateway and internet reachable, DNS latency, Refresh diagnostics |
-| `include_hops` | true | One card per hop (Gateway, ISP, Hop 3), then an Internet card for the internet reference: current latency, jitter and packet loss, and the address (the latency sensor's `hop_ip`, or `reference_ip`) |
-| `hop_layout` | `cards` | How `include_hops` shows the path: `cards`, one card per point as above; `table`, one markdown card titled Network path with a row per point (Gateway, ISP, Hop 3, Internet), each with its latency sensor's icon, its latency, jitter and packet loss with their units at each sensor's display precision, and its address (a dash until known). A point appears when its latency sensor exists |
+| `include_status` | true | Network Status card: gateway reachable, internet reachable (with the internet reference on), DNS resolving, DNS latency, Refresh diagnostics |
+| `include_hops` | true | One card per hop (Hop 1 · Gateway, Hop 2, Hop 3), then an Internet card for the internet reference: current latency, jitter and packet loss, and the address (the latency sensor's `hop_ip`, or `reference_ip`) |
+| `hop_layout` | `cards` | How `include_hops` shows the path: `cards`, one card per point as above; `table`, one markdown card titled Network path with a row per point (Gateway, Hop 2, Hop 3, Internet), each with its latency sensor's icon, its latency, jitter and packet loss with their units at each sensor's display precision, and its address (a dash until known). A point appears when its latency sensor exists |
 | `include_latency` | true | History graphs: latency for the hops and the internet reference (line "Internet"), and DNS latency on its own (its scale would flatten the hops) |
 | `include_jitter` | true | History graph: jitter for the hops and the internet reference |
 | `include_packet_loss` | true | History graph: packet loss for the hops and the internet reference |
-| `include_speed_test` | true | Entities card: each speed test reading except data used (one test's use says little; usage totals keep the running total), then Last test, the date and time the test ran (the first reading's `tested_at`; a dash before the first test); Run speed test as its own button card, which asks before it starts; the bufferbloat grade gauge, full width, above download and upload gauges side by side; history graph: download and upload. Shown only when a speed test service is chosen |
+| `include_speed_test` | true | Entities card: each speed test reading except data used (one test's use says little; usage totals keep the running total): throughput and the internet reference's latency first, then each hop's latency during download in path order, then the same during upload ("Gateway during download", "Hop 2 during upload"); then Last test, the date and time the test ran (the first reading's `tested_at`; a dash before the first test); Run speed test as its own button card, which asks before it starts; the bufferbloat grade gauge, full width, above download and upload gauges side by side; history graph: download and upload. Shown only when a speed test service is chosen |
 | `graph_hours` | 24 | Hours each graph shows, 1 to 168 |
 
 Renaming or removing an option breaks saved dashboards: the card must
@@ -73,8 +73,8 @@ the entities show their own unavailable state.
 test confirmation is a `common.card_*` string in `strings.json`, so it
 is translated like the rest of IHM. The card builds its layout in the
 viewer's language; the action, which has no viewer, in HA's. A name the
-user gave an entity replaces its row name. The table's `·` between a
-hop's number and its place, and the grade letters, are the same in
+user gave an entity replaces its row name. The `·` between a hop
+card's number and its place, and the grade letters, are the same in
 every language.
 
 The bufferbloat gauges are HA gauge cards from 0 to 100 ms, banded at

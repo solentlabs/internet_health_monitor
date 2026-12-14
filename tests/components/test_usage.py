@@ -1,4 +1,4 @@
-"""Usage totals: what IHM has sent since install, as diagnostic sensors (.github/README.md § Usage Totals)."""
+"""Usage totals: what IHM has sent since install, as diagnostic sensors (docs/DATA_AND_USAGE.md § Usage Totals)."""
 
 from __future__ import annotations
 
@@ -24,7 +24,9 @@ from solentlabs.internet_health_monitor_core.speed_test import SpeedTestError, S
 
 from .conftest import SetupEntry, entity_id, make_result, set_options
 
-RESULT = SpeedTestResult("cloudflare", "speed.cloudflare.com", 100.0, 20.0, 10.0, 30.0, 40.0, 80.3, 1.0, 50.1, 30.2)
+RESULT = SpeedTestResult(
+    "cloudflare", "speed.cloudflare.com", 100.0, 20.0, 10.0, 30.0, 40.0, 80.3, 1.0, 50.1, 30.2, pings_sent=1100
+)
 
 # Every total has a unit: HA's logbook skips a sensor with a unit or a state class
 # (logbook/helpers.py is_sensor_continuous), so the counts, which change every poll, stay out
@@ -148,7 +150,7 @@ async def test_quick_checks_add_to_totals_at_once(
 
 
 async def test_speed_tests_add_runs_and_data(hass: HomeAssistant, setup_entry: SetupEntry) -> None:
-    """Each accepted speed test counts once; completed ones add their downloaded and uploaded MB."""
+    """Each accepted speed test counts once; completed ones add their downloaded and uploaded MB and pings."""
     entry = await _enabled(hass, setup_entry, speed_test_backend="cloudflare")
     button = entity_id(hass, "button", entry, "run_speed_test")
     user = await hass.auth.async_create_user("Person", group_ids=["system-admin"])
@@ -161,6 +163,11 @@ async def test_speed_tests_add_runs_and_data(hass: HomeAssistant, setup_entry: S
     assert _value(hass, entry, "usage_speed_tests") == "2"
     assert float(_value(hass, entry, "usage_downloaded")) == pytest.approx(100.2)
     assert float(_value(hass, entry, "usage_uploaded")) == pytest.approx(60.4)
+    # Its latency pings count with every other ping, and stay counted as polls add theirs.
+    assert _value(hass, entry, "usage_pings") == "2200"
+    entry.runtime_data.diagnostics.counts = ProbeCounts(pings=3)
+    await entry.runtime_data.coordinator.async_refresh()
+    assert _value(hass, entry, "usage_pings") == "2203"
 
 
 async def test_totals_stored_and_removed_with_entry(
@@ -191,11 +198,11 @@ def test_totals_shape() -> None:
 
 
 async def test_failed_speed_test_still_adds_its_data(hass: HomeAssistant, setup_entry: SetupEntry) -> None:
-    """Data a failed test moved counts too: the ISP sees it either way."""
+    """Data a failed test moved and the pings it sent count too: the ISP sees them either way."""
     entry = await _enabled(hass, setup_entry, speed_test_backend="cloudflare")
     button = entity_id(hass, "button", entry, "run_speed_test")
     user = await hass.auth.async_create_user("Person", group_ids=["system-admin"])
-    failure = SpeedTestError("upload refused", downloaded_mb=40.5, uploaded_mb=0.3)
+    failure = SpeedTestError("upload refused", downloaded_mb=40.5, uploaded_mb=0.3, pings_sent=250)
     with (
         patch("custom_components.internet_health_monitor.coordinator.run_speed_test", AsyncMock(side_effect=failure)),
         pytest.raises(HomeAssistantError),
@@ -206,6 +213,7 @@ async def test_failed_speed_test_still_adds_its_data(hass: HomeAssistant, setup_
     await hass.async_block_till_done()
     assert (_value(hass, entry, "usage_downloaded"), _value(hass, entry, "usage_uploaded")) == ("40.5", "0.3")
     assert _value(hass, entry, "usage_speed_tests") == "1"
+    assert _value(hass, entry, "usage_pings") == "250"
 
 
 @pytest.mark.parametrize(("description", "expected"), UPGRADE_CASES, ids=[c[0] for c in UPGRADE_CASES])

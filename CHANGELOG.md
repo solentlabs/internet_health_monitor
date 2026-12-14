@@ -9,7 +9,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- NixOS installation steps in the README, tested on NixOS 26.11.
+- NixOS installation steps in `docs/INSTALL_NIXOS.md`, tested on NixOS
+  26.11.
+- DNS resolving: on while your DNS server answers a lookup, with or
+  without an address for the name.
+- Hop latency during download and upload, for hops 1 to 3, so a rise
+  under load can be followed along the path.
+
+### Changed
+
+- Internet reachable now means the internet reference answered a ping.
+  Until now it meant a DNS lookup worked, which DNS resolving now
+  reports. With the internet reference Off, Internet reachable is
+  removed. Automations that use it should check which meaning they
+  need.
+- Speed test latency, its increases and the bufferbloat grade come from
+  IHM's own pings to the internet reference, the same way for every
+  speed test service. With the internet reference Off, a speed test
+  reports throughput and hop latency, with no internet latency and no
+  grade.
+- Hop 2 is named "Hop 2", without "(ISP)": who runs that router is not
+  observed. Existing entity ids keep their `_isp` ending; a new install
+  gets `sensor.internet_health_hop_2_latency` and the like.
+- Connection type shows Virtual, not Virtual Ethernet, for any virtual
+  adapter, including a virtual machine's on HA OS. Its state is
+  `virtual`, not `veth`.
+- On Linux, IHM pings through its own socket where the system allows
+  it, and uses the `ping` command only when it does not.
+- On Linux, IHM reads the default route from `/proc/net/route` and no
+  longer needs the `ip` command. Of several default routes it takes the
+  one Linux uses, with the lowest metric.
+- Hops follow every trace: each trace sets each hop to the router that
+  answered there, even if the previous one still answers, so a hop no
+  longer stays on a router your traffic stopped passing. A hop with no
+  answer keeps its router.
+- Hop 1 is the first router a trace finds, else the default route's
+  gateway, and Gateway reachable pings the default route's gateway,
+  else that first router. Behind a VPN that routes around the main
+  table, hop 1 is the tunnel's first router. Traces run even when no
+  gateway is detected.
+- Updating a speed test entity, as `homeassistant.update_entity` does,
+  no longer runs a test. Tests start from Run speed test or the
+  automatic schedule, within the limits.
+
+### Fixed
+
+- Connection type reads what Linux reports for the interface, not its
+  name, so adapters such as `end0` on a Raspberry Pi and USB adapters
+  named `enx...` no longer read unknown.
+- On Linux, DNS lookups and IHM's own pings are timed by the kernel
+  where Linux provides the timestamps, so other work in Home Assistant
+  no longer adds to them.
+- A reachable sensor's re-check due during a speed test waits for the
+  test to end, so the test's own load no longer turns a sensor off.
+- M-Lab speed tests follow no redirect, as the other services already
+  did, so a server cannot point the test's load at another address.
+- The generated card leaves out the throughput graph when download and
+  upload are both disabled.
+- A speed test started while a poll or re-check is pinging waits for it
+  to finish, so that reading never carries the test's load.
 
 ## [0.3.1] - 2026-12-07
 

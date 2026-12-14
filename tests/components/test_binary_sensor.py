@@ -1,4 +1,4 @@
-"""Tests for the reachability binary sensors."""
+"""Tests for the on/off sensors: Gateway reachable, Internet reachable, DNS resolving."""
 
 from __future__ import annotations
 
@@ -14,26 +14,38 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
-from solentlabs.internet_health_monitor_core.network_diagnostics import NetworkDiagnostics
+from custom_components.internet_health_monitor.const import CONF_INTERNET_REFERENCE
+from solentlabs.internet_health_monitor_core.network_diagnostics import NetworkDiagnostics, ReferenceInfo
 
-from .conftest import SetupEntry, entity_id, make_result
+from .conftest import SetupEntry, entity_id, make_result, set_options
 
-# First poll -> (gateway reachable, internet reachable). A failure is not shown until
-# quick checks confirm it (ADR-012), so a first-poll failure reads unknown.
+KEYS = ("gateway_reachable", "internet_reachable", "dns_resolving")
+SILENT_REFERENCE = ReferenceInfo("1.1.1.1", None, None, 100.0, 3, 0)
+
+# First poll -> (gateway reachable, internet reachable, DNS resolving): each watches its own
+# target (ADR-004). A failure is not shown until quick checks confirm it (ADR-012), so a
+# first-poll failure reads unknown.
 # fmt: off
 REACHABILITY_CASES = [
-    ("both answer",     {},                                                  (STATE_ON, STATE_ON)),
-    ("gateway silent",  {"gateway_reachable": False},                        (STATE_UNKNOWN, STATE_ON)),
-    ("dns failed",      {"dns_success": False, "dns_latency_ms": None},      (STATE_ON, STATE_UNKNOWN)),
+    ("all answer",        {},                                              (STATE_ON, STATE_ON, STATE_ON)),
+    ("gateway silent",    {"gateway_reachable": False},                    (STATE_UNKNOWN, STATE_ON, STATE_ON)),
+    ("reference silent",  {"internet": SILENT_REFERENCE},                  (STATE_ON, STATE_UNKNOWN, STATE_ON)),
+    ("dns failed",        {"dns_success": False, "dns_latency_ms": None},  (STATE_ON, STATE_ON, STATE_UNKNOWN)),
+]
+
+# Sensor -> the quick check that confirms its failure, and the poll result that fails it
+CHECK_CASES = [
+    ("internet_reachable", "check_internet", {"internet": SILENT_REFERENCE}),
+    ("dns_resolving",      "check_dns",      {"dns_success": False, "dns_latency_ms": None}),
 ]
 # fmt: on
 
 
-def _states(hass: HomeAssistant, entry: MockConfigEntry) -> tuple[str, str]:
-    """(gateway reachable, internet reachable) states."""
-    return tuple(  # type: ignore[return-value]
+def _states(hass: HomeAssistant, entry: MockConfigEntry) -> tuple[str, ...]:
+    """(gateway reachable, internet reachable, DNS resolving) states."""
+    return tuple(
         hass.states.get(entity_id(hass, "binary_sensor", entry, key) or "").state  # type: ignore[union-attr]
-        for key in ("gateway_reachable", "internet_reachable")
+        for key in KEYS
     )
 
 
@@ -46,7 +58,7 @@ async def test_reachability(
     poll: AsyncMock,
     description: str,
     overrides: dict[str, Any],
-    expected: tuple[str, str],
+    expected: tuple[str, ...],
 ) -> None:
     """Each sensor is on when its target answered; an unconfirmed failure is not yet off."""
     poll.return_value = make_result(**overrides)
@@ -88,21 +100,40 @@ async def test_outage_confirmed_then_recovery_is_fast(
         assert check.call_count == 3  # healthy again: no more quick checks
 
 
+@pytest.mark.parametrize(("key", "check_name", "failed"), CHECK_CASES, ids=[c[0] for c in CHECK_CASES])
 async def test_one_lost_packet_never_shows(
-    hass: HomeAssistant, setup_entry: SetupEntry, poll: AsyncMock, freezer: FrozenDateTimeFactory
+    hass: HomeAssistant,
+    setup_entry: SetupEntry,
+    poll: AsyncMock,
+    freezer: FrozenDateTimeFactory,
+    key: str,
+    check_name: str,
+    failed: dict[str, Any],
 ) -> None:
-    """A single failed DNS query is re-checked once and never turns Internet reachable off."""
+    """A single lost reply is re-checked once, by the sensor's own check, and never turns it off."""
     entry = await setup_entry()
-    check = AsyncMock(return_value=True)
-    with patch.object(NetworkDiagnostics, "check_internet", check):
-        poll.return_value = make_result(dns_success=False, dns_latency_ms=None)
+    check, other_check = AsyncMock(return_value=True), AsyncMock(return_value=True)
+    other = "check_dns" if check_name == "check_internet" else "check_internet"
+    with patch.object(NetworkDiagnostics, check_name, check), patch.object(NetworkDiagnostics, other, other_check):
+        poll.return_value = make_result(**failed)
         await entry.runtime_data.coordinator.async_refresh()
         freezer.tick(5)
         await _advance(hass, 0)
         freezer.tick(30)
         await _advance(hass, 0)
-    assert _states(hass, entry)[1] == STATE_ON
+    assert _states(hass, entry)[KEYS.index(key)] == STATE_ON
     check.assert_called_once()
+    other_check.assert_not_called()
+
+
+async def test_reference_off_has_no_internet_reachable(hass: HomeAssistant, setup_entry: SetupEntry) -> None:
+    """With the internet reference Off, Internet reachable is not created and nothing checks it (ADR-015)."""
+    entry = await setup_entry()
+    assert entity_id(hass, "binary_sensor", entry, "internet_reachable") is not None
+    await set_options(hass, entry, {**entry.options, CONF_INTERNET_REFERENCE: "off"})
+    assert entity_id(hass, "binary_sensor", entry, "internet_reachable") is None
+    assert set(entry.runtime_data.coordinator.reachability) == {"gateway", "dns"}
+    assert entity_id(hass, "binary_sensor", entry, "dns_resolving") is not None
 
 
 async def test_healthy_runs_no_quick_checks(
@@ -110,15 +141,17 @@ async def test_healthy_runs_no_quick_checks(
 ) -> None:
     """While everything answers, nothing runs between polls."""
     entry = await setup_entry()
-    gateway, internet = AsyncMock(), AsyncMock()
+    gateway, internet, dns = AsyncMock(), AsyncMock(), AsyncMock()
     with (
         patch.object(NetworkDiagnostics, "check_gateway", gateway),
         patch.object(NetworkDiagnostics, "check_internet", internet),
+        patch.object(NetworkDiagnostics, "check_dns", dns),
     ):
         freezer.tick(300)
         await _advance(hass, 0)
     gateway.assert_not_called()
     internet.assert_not_called()
+    dns.assert_not_called()
     assert entry.runtime_data.coordinator.reachability["gateway"].state == "up"
 
 

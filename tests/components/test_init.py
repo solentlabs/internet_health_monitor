@@ -93,6 +93,17 @@ async def test_internet_reference_reaches_core(
     assert entry.runtime_data.diagnostics.config.internet_reference == expected
 
 
+@pytest.mark.parametrize(
+    ("system_info", "expected"),
+    [({"installation_type": "Home Assistant OS", "chassis": "vm"}, "vm"), ({"installation_type": "Core"}, None)],
+)
+async def test_chassis_reaches_core(setup_entry: SetupEntry, system_info: dict[str, str], expected: str | None) -> None:
+    """HA's chassis, which only the Supervisor reports, is passed to Core for connection type (ADR-022)."""
+    with patch("custom_components.internet_health_monitor.async_get_system_info", AsyncMock(return_value=system_info)):
+        entry = await setup_entry()
+    assert entry.runtime_data.diagnostics.config.chassis == expected
+
+
 async def test_setup_and_unload(hass: HomeAssistant, setup_entry: SetupEntry) -> None:
     """A working host loads; unloading releases the entry."""
     entry = await setup_entry()

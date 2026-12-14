@@ -18,6 +18,9 @@ ignoreWords:
   - DGRAM # socket.SOCK_DGRAM in dns_probe.py
   - SECP # elliptic curve name, ec.SECP256R1, in a test certificate
   - HHIH # struct format in dns_probe.py
+  - BBHHH # struct format in icmp.py (RFC 792 echo header)
+  - BBHHHBBH # struct format for an IPv4 header in test_icmp.py
+  - IBBBBII # struct format of sock_extended_err in timed_exchange.py
   - tuln # ss flags
   - tulpn # ss flags
   - ttls # list of TTLs in a test fake
@@ -55,7 +58,7 @@ words:
   - reauthentication
   - websession
 
-  # NixOS (README § NixOS, REFERENCES.md R31)
+  # NixOS (docs/INSTALL_NIXOS.md, REFERENCES.md R31)
   - capset
   - findutils
   - nixos
@@ -85,6 +88,19 @@ words:
   - sched # SOF_TIMESTAMPING_TX_SCHED (R37)
   - selftests
   - txtimestamp # kernel test program name (R37)
+  - icmph # kernel ICMP header field (R39)
+  - datagrams # traceroute(8) wording (R40)
+  - epoll # Linux poll interface, select(2) wording (R37)
+  - POLLIN # select.poll event flag
+  - SETSIZE # FD_SETSIZE, select()'s descriptor limit (R37)
+  - recverr # IP_RECVERR (R37)
+  - tsonly # SOF_TIMESTAMPING_OPT_TSONLY (R37)
+  - tstamp # SCM_TSTAMP_*, net.core.tstamp_allow_data (R37)
+  - dontwait # MSG_DONTWAIT
+  - ipproto # socket.IPPROTO_*
+  - nsec # timespec nanoseconds
+  - timespec # struct __kernel_timespec (R37)
+  - timespecs
   - timestamping # SO_TIMESTAMPING (R37)
 
   # Network and DNS

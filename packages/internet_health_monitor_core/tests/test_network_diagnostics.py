@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
+from solentlabs.internet_health_monitor_core.bufferbloat import Targets
 from solentlabs.internet_health_monitor_core.network_diagnostics import (
     HopInfo,
     NetworkDiagnostics,
@@ -16,7 +17,8 @@ from solentlabs.internet_health_monitor_core.network_diagnostics import (
     consecutive_jitter,
     format_ms,
 )
-from solentlabs.internet_health_monitor_core.platforms.base import HostEnvironment
+from solentlabs.internet_health_monitor_core.platforms.base import HostEnvironment, Ping
+from solentlabs.internet_health_monitor_core.timed_exchange import Reply, Timing
 
 # Round-trip times in sending order -> jitter: mean |difference| of consecutive
 # samples (RFC 3550 consecutive form, Cloudflare's speed test; ADR-009).
@@ -35,14 +37,15 @@ TRACE_TARGET_CASES: list[tuple[str, str, str]] = [
 # fmt: on
 
 # Re-detection without a reset (a router or modem that came up after the host, a new router).
-# First poll on one platform, then the platform changes and a later poll runs.
+# First poll on one platform, then the platform changes and a later poll runs. A poll traces with
+# or without a gateway (a tunnel's route has none); a changed gateway traces again at once.
 # fmt: off
 ALL_HOPS = {1: "192.168.1.1", 2: "10.0.0.1", 3: "198.51.100.1"}
 REDETECT_CASES: list[tuple[str, dict, dict, float, int, str | None]] = [
     # (description,               first poll,                  then,                         s later, traces, gateway)
-    ("gateway appears later",     {"gateway": None},           {"gateway": "192.168.1.1"},   60,   1, "192.168.1.1"),
+    ("gateway appears later",     {"gateway": None},           {"gateway": "192.168.1.1"},   60,   2, "192.168.1.1"),
     ("gateway changes",           {},                          {"gateway": "192.168.0.1"},   60,   2, "192.168.0.1"),
-    ("gateway gone",              {},                          {"gateway": None},            60,   1, None),
+    ("gateway gone",              {},                          {"gateway": None},            60,   2, None),
     ("hops incomplete, too soon", {"hops": {1: "192.168.1.1"}}, {"hops": ALL_HOPS},          60,   1, "192.168.1.1"),
     ("hops incomplete, retried",  {"hops": {1: "192.168.1.1"}}, {"hops": ALL_HOPS},          600,  2, "192.168.1.1"),
     ("no hops, retried",          {"hops": {}},                {"hops": ALL_HOPS},           600,  2, "192.168.1.1"),
@@ -52,21 +55,21 @@ REDETECT_CASES: list[tuple[str, dict, dict, float, int, str | None]] = [
 # fmt: on
 
 # Known hops, whether they answered the last poll, then what a later trace returns -> the
-# hops IHM pings. A known hop is replaced only when it stopped answering: an ISP that spreads
-# traffic over parallel routers returns a different one per trace while the known one still
-# answers. A failed or partial trace changes nothing; a missing hop is filled in.
+# hops IHM pings. Each trace sets a position to the router that answered there, whether or not
+# the old one still answers pings (ADR-021). A position with no answer, or a failed trace,
+# keeps its router.
 # fmt: off
 NEW_HOPS = {1: "192.168.1.1", 2: "10.0.0.2", 3: "198.51.100.2"}
 GATEWAY_ONLY = {"192.168.1.1": 1.0}
+HOP_2_NEW = {1: "192.168.1.1", 2: "10.0.0.2", 3: "198.51.100.1"}
 HOP_UPDATE_CASES: list[tuple[str, dict[int, str], dict[str, float] | None, dict[int, str], dict[int, str]]] = [
-    # (description,                known,              answering,    trace returns,                      hops after)
-    ("path changed, old silent",   ALL_HOPS,           GATEWAY_ONLY, NEW_HOPS,                           NEW_HOPS),
-    ("parallel router, old answers", ALL_HOPS,         None,         NEW_HOPS,                           ALL_HOPS),
-    ("trace failed",               ALL_HOPS,           GATEWAY_ONLY, {},                                 ALL_HOPS),
-    ("partial, same",              ALL_HOPS,           GATEWAY_ONLY, {1: "192.168.1.1", 3: "198.51.100.1"}, ALL_HOPS),
-    ("partial, hop 2 changed",     ALL_HOPS,           GATEWAY_ONLY, {1: "192.168.1.1", 2: "10.0.0.2"},
-     {1: "192.168.1.1", 2: "10.0.0.2", 3: "198.51.100.1"}),
-    ("missing hop found",          {1: "192.168.1.1"}, None,         ALL_HOPS,                           ALL_HOPS),
+    # (description,              known,              answering,    trace returns,                          hops after)
+    ("rerouted, old silent",     ALL_HOPS,           GATEWAY_ONLY, NEW_HOPS,                               NEW_HOPS),
+    ("rerouted, old answers",    ALL_HOPS,           None,         NEW_HOPS,                               NEW_HOPS),
+    ("trace failed",             ALL_HOPS,           GATEWAY_ONLY, {},                                     ALL_HOPS),
+    ("partial, same",            ALL_HOPS,           GATEWAY_ONLY, {1: "192.168.1.1", 3: "198.51.100.1"},  ALL_HOPS),
+    ("partial, hop 2 changed",   ALL_HOPS,           None,         {1: "192.168.1.1", 2: "10.0.0.2"},      HOP_2_NEW),
+    ("missing hop found",        {1: "192.168.1.1"}, None,         ALL_HOPS,                               ALL_HOPS),
 ]
 # fmt: on
 
@@ -296,59 +299,6 @@ class TestNetworkDiagnosticsResult:
         assert len(data["hops"]) == 3
         assert data["trace_target"] == "8.8.8.8"
 
-    def test_legacy_isp_properties(self):
-        """Test legacy ISP properties for backwards compatibility."""
-        result = NetworkDiagnosticsResult(
-            timestamp=1234567890.0,
-            gateway_ip="192.168.1.1",
-            gateway_reachable=True,
-            gateway_latency_ms=5.5,
-            gateway_jitter_ms=1.2,
-            packet_loss_percent=0.0,
-            packets_sent=3,
-            packets_received=3,
-            hops=[
-                HopInfo(
-                    hop_number=1,
-                    ip="192.168.1.1",
-                    latency_ms=1.0,
-                    jitter_ms=0.2,
-                    packet_loss_percent=0.0,
-                    packets_sent=3,
-                    packets_received=3,
-                    reachable=True,
-                ),
-                HopInfo(
-                    hop_number=2,
-                    ip="10.0.0.1",
-                    latency_ms=15.0,
-                    jitter_ms=2.0,
-                    packet_loss_percent=0.0,
-                    packets_sent=3,
-                    packets_received=3,
-                    reachable=True,
-                ),
-                HopInfo(
-                    hop_number=3,
-                    ip="8.8.8.1",
-                    latency_ms=20.0,
-                    jitter_ms=1.5,
-                    packet_loss_percent=0.0,
-                    packets_sent=3,
-                    packets_received=3,
-                    reachable=True,
-                ),
-            ],
-            dns_server="1.1.1.1",
-            dns_success=True,
-            dns_latency_ms=25.0,
-        )
-
-        # Legacy properties should return hop 2 data
-        assert result.isp_hop_ip == "10.0.0.1"
-        assert result.isp_hop_reachable is True
-        assert result.isp_hop_latency_ms == 15.0
-
 
 @pytest.mark.parametrize(
     ("description", "lookups", "expected"),
@@ -517,6 +467,7 @@ class FakePlatform:
     """Scripted OS probes for whole-poll tests."""
 
     name = "fake"
+    ping_method = "unprivileged_socket"
 
     def __init__(
         self,
@@ -541,17 +492,17 @@ class FakePlatform:
         """Return the scripted DNS server."""
         return self.dns
 
-    async def ping(self, host: str, timeout_s: int) -> tuple[bool, float | None]:
-        """Reply with the scripted RTT, or not at all."""
+    async def ping(self, host: str, timeout_s: int) -> Ping:
+        """Reply with the scripted RTT, kernel-timed, or not at all."""
         self.ping_calls += 1
-        return (True, self.rtt[host]) if host in self.rtt else (False, None)
+        return Ping(True, self.rtt[host], "driver") if host in self.rtt else Ping(False, None, None)
 
     async def trace(self, target: str, max_hops: int) -> dict[int, str]:
         """Return the scripted hops."""
         self.trace_calls += 1
         return self.hops
 
-    async def host_environment(self) -> HostEnvironment:
+    async def host_environment(self, chassis: str | None = None) -> HostEnvironment:
         """Return a fixed environment."""
         return HostEnvironment(connection_type="ethernet", interface_name="eth0")
 
@@ -573,9 +524,57 @@ POLL_CASES = [
                                                                      True,  [1.0, 8.0, None], 0.0),
     ("gateway down",      {"rtt": {}},                               False, [None, None, None], 100.0),
     ("only hop 1 traced", {"hops": {1: "192.168.1.1"}},              True,  [1.0, None, None], 0.0),
-    ("no gateway",        {"gateway": None},                         False, [], None),
+    ("no gateway in route", {"gateway": None},                       True,  [1.0, 8.0, 12.0], 0.0),
+    ("nothing detected",  {"gateway": None, "hops": {}},             False, [], None),
 ]
 # fmt: on
+
+# The default route's gateway and what the trace found -> hop 1 and what Gateway reachable pings.
+# Hop 1 is the trace's first hop, else the gateway; the gateway check pings the gateway, else the
+# trace's first hop. Policy routing (wg-quick, a Tailscale exit node) sends traffic past the main
+# table's gateway, so the trace's hop 1 can differ from it; a tunnel's route can have no gateway.
+# fmt: off
+TUNNEL = {1: "10.8.0.1", 2: "10.0.0.1", 3: "198.51.100.1"}
+TUNNEL_RTT = {"192.168.1.1": 1.0, "10.8.0.1": 5.0, "10.0.0.1": 8.0, "198.51.100.1": 12.0}
+TUNNEL_PATH = {"hops": TUNNEL, "rtt": TUNNEL_RTT}
+# A tunnel endpoint that answers no trace: hops 2 and 3 are known, hop 1 is not.
+SILENT_HOP_1 = {"gateway": None, "hops": {2: "10.0.0.1", 3: "198.51.100.1"}, "rtt": TUNNEL_RTT}
+HOP_ONE_CASES: list[tuple[str, dict, str | None, float | None, bool, float | None, float | None]] = [
+    # (description,          platform kwargs,                  hop 1,         hop 1 ms, reachable, gateway ms, hop 2 ms)
+    ("traced, same router",  {},                               "192.168.1.1", 1.0,      True,      1.0,        8.0),
+    ("no trace",             {"hops": {}},                     "192.168.1.1", 1.0,      True,      1.0,        None),
+    ("policy routing",       TUNNEL_PATH,                      "10.8.0.1",    5.0,      True,      1.0,        8.0),
+    ("tunnel, no gateway",   {"gateway": None, **TUNNEL_PATH}, "10.8.0.1",    5.0,      True,      5.0,        8.0),
+    ("tunnel, hop 1 silent", SILENT_HOP_1,                     None,          None,     False,     None,       8.0),
+    ("nothing detected",     {"gateway": None, "hops": {}},    None,          None,     False,     None,       None),
+]
+# fmt: on
+
+
+@pytest.mark.parametrize(
+    ("description", "kwargs", "hop_1", "hop_1_ms", "reachable", "gateway_ms", "hop_2_ms"),
+    HOP_ONE_CASES,
+    ids=[c[0] for c in HOP_ONE_CASES],
+)
+async def test_hop_one_and_gateway_fall_back(
+    description: str,
+    kwargs: dict,
+    hop_1: str | None,
+    hop_1_ms: float | None,
+    reachable: bool,
+    gateway_ms: float | None,
+    hop_2_ms: float | None,
+) -> None:
+    """Hop 1 and the gateway check fall back to each other's address; every known hop is pinged."""
+    diag = _diag(**kwargs)
+    result = await diag.run_diagnostics()
+    first = result.get_hop(1)
+    assert (first.ip if first else None, first.latency_ms if first else None) == (hop_1, hop_1_ms)
+    assert (result.gateway_reachable, result.gateway_latency_ms) == (reachable, gateway_ms)
+    second = result.get_hop(2)
+    assert (second.latency_ms if second else None) == hop_2_ms
+    assert diag.speed_test_targets().hops[0] == hop_1
+    assert await diag.check_gateway() is reachable
 
 
 def _diag(**kwargs: object) -> NetworkDiagnostics:
@@ -762,29 +761,44 @@ async def test_auto_dns_falls_back_when_undetected() -> None:
     assert result.trace_target == "1.1.1.1"
 
 
-# DNS probe outcome -> DNS check result
+def _answered(ms: float, timing: Timing) -> dict[str, Reply]:
+    """The probe returns a reply ms long, timed this way."""
+    return {"return_value": Reply(b"", ms, timing)}
+
+
+OK = {"success": True, "latency_ms": 23.5}
+ROUNDED = {"success": True, "latency_ms": 44.387}
+FAILED = {"success": False, "latency_ms": None}
+
+# DNS probe outcome -> DNS check result, and the reading counted by how it was timed (ADR-019)
 # fmt: off
 DNS_CHECK_CASES = [
-    ("answered",       {"return_value": 23.5},                 {"success": True,  "latency_ms": 23.5}),
-    ("rounded to 0.001 ms", {"return_value": 44.38658998697065}, {"success": True, "latency_ms": 44.387}),
-    ("no answer",      {"return_value": None},                 {"success": False, "latency_ms": None}),
-    ("socket error",   {"side_effect": OSError("unreachable")}, {"success": False, "latency_ms": None}),
-    ("bad server",     {"side_effect": ValueError("not an IP")}, {"success": False, "latency_ms": None}),
+    ("driver stamps",       _answered(23.5, "driver"),                OK,      "driver"),
+    ("scheduler stamp",     _answered(23.5, "scheduler"),             OK,      "scheduler"),
+    ("thread clock",        _answered(23.5, "clock"),                 OK,      "clock"),
+    ("rounded to 0.001 ms", _answered(44.38658998697065, "driver"),   ROUNDED, "driver"),
+    ("no answer",           {"return_value": None},                   FAILED,  None),
+    ("socket error",        {"side_effect": OSError("unreachable")},  FAILED,  None),
+    ("bad server",          {"side_effect": ValueError("not an IP")}, FAILED,  None),
 ]
 # fmt: on
 
 
-@pytest.mark.parametrize(("description", "probe", "expected"), DNS_CHECK_CASES, ids=[c[0] for c in DNS_CHECK_CASES])
-async def test_check_dns(description: str, probe: dict, expected: dict) -> None:
-    """DNS latency is one timed query to the server under test, on every OS."""
+@pytest.mark.parametrize(
+    ("description", "probe", "expected", "timed"), DNS_CHECK_CASES, ids=[c[0] for c in DNS_CHECK_CASES]
+)
+async def test_check_dns(description: str, probe: dict, expected: dict, timed: str | None) -> None:
+    """DNS latency is one timed query to the server under test, on every OS; its timing is counted."""
     diag = NetworkDiagnostics(dns_server="1.1.1.1", platform=FakePlatform())  # type: ignore[arg-type]
     diag._dns_server = "1.1.1.1"
     with patch(
-        "solentlabs.internet_health_monitor_core.network_diagnostics.dns_probe.query_time_ms", AsyncMock(**probe)
+        "solentlabs.internet_health_monitor_core.network_diagnostics.dns_probe.timed_query", AsyncMock(**probe)
     ) as query:
         assert await diag._check_dns() == expected
     assert query.await_args is not None
     assert query.await_args.args[0] == "1.1.1.1"
+    counted = {"driver": 0, "scheduler": 0, "clock": 0} | ({timed: 1} if timed else {})
+    assert diag.detection_state()["readings_timed"] == counted
 
 
 # hop_ownership setting -> lookups made and owner fields on hop 3
@@ -841,6 +855,21 @@ async def test_detection_state_reports_cache() -> None:
     assert state["platform"] == "fake"
     assert (state["gateway_detected"], state["hops_detected"]) == (True, 3)
     assert state["trace_target"] == "1.1.1.1"  # the default internet reference (ADR-015)
+    assert state["ping_method"] == "unprivileged_socket"
+
+
+async def test_counts_pings_by_timing() -> None:
+    """Each ping Core timed is counted by how; one the ping command or Windows timed is not (ADR-019)."""
+    diag = _diag()
+    platform = diag.platform
+    assert isinstance(platform, FakePlatform)
+    await diag.run_diagnostics()
+    answered = platform.ping_calls - diag.config.ping_count  # every host answers but the reference
+    assert diag.detection_state()["readings_timed"]["driver"] == answered
+    by_command = AsyncMock(return_value=Ping(True, 2.0, None))
+    with patch.object(platform, "ping", by_command):
+        assert await diag._single_ping("192.168.1.1") == (True, 2.0)
+    assert diag.detection_state()["readings_timed"]["driver"] == answered
 
 
 async def test_counts_what_was_sent() -> None:
@@ -875,13 +904,15 @@ async def test_counts_what_was_sent() -> None:
 # ├──────────────────────────────────────┼──────────────────┼────────────┼────────────────────────────────────┤
 # │ gateway answers                      │ True             │ 1          │ one ping, not ping_count           │
 # │ gateway silent                       │ False            │ 1          │                                    │
-# │ no gateway detected                  │ False            │ 0          │ nothing to ping                    │
+# │ no gateway, trace's hop 1 answers    │ True             │ 1          │ a tunnel's route has no gateway    │
+# │ nothing detected                     │ False            │ 0          │ nothing to ping                    │
 # └──────────────────────────────────────┴──────────────────┴────────────┴────────────────────────────────────┘
 # fmt: off
 QUICK_GATEWAY_CASES: list[tuple[dict, bool, int, str]] = [
     ({},                  True,  1, "answers"),
     ({"rtt": {}},         False, 1, "silent"),
-    ({"gateway": None},   False, 0, "undetected"),
+    ({"gateway": None},   True,  1, "no gateway, trace's hop 1"),
+    ({"gateway": None, "hops": {}}, False, 0, "nothing detected"),
 ]
 # fmt: on
 
@@ -896,15 +927,64 @@ async def test_quick_gateway_check(kwargs: dict, expected: bool, pings: int, des
     assert diag.counts.pings - before == pings
 
 
-async def test_quick_internet_check() -> None:
-    """The between-poll internet check is one DNS query, counted."""
-    diag = _diag()
+# Internet reference -> the between-poll internet check (ADR-012, ADR-015)
+# fmt: off
+QUICK_INTERNET_CASES: list[tuple[str, str | None, dict[str, float], bool, int]] = [
+    # (description,   reference,  answering hosts,     result, pings)
+    ("answers",       "1.1.1.1",  {"1.1.1.1": 15.0},   True,   1),
+    ("silent",        "1.1.1.1",  {},                  False,  1),
+    ("off",           None,       {"1.1.1.1": 15.0},   False,  0),
+    ("not public",    "10.0.0.1", {"10.0.0.1": 8.0},   False,  0),
+]
+# fmt: on
+
+
+@pytest.mark.parametrize(
+    ("description", "reference", "rtt", "expected", "pings"),
+    QUICK_INTERNET_CASES,
+    ids=[c[0] for c in QUICK_INTERNET_CASES],
+)
+async def test_quick_internet_check(
+    description: str, reference: str | None, rtt: dict[str, float], expected: bool, pings: int
+) -> None:
+    """The between-poll internet check is one ping to the internet reference; none when it is off."""
+    diag = _diag(rtt=rtt)
+    diag.config.internet_reference = reference
+    assert await diag.check_internet() is expected
+    assert diag.counts.pings == pings
+    assert diag.counts.dns_queries == 0
+
+
+# Detected hops and the reference setting -> what a speed test pings (ADR-017)
+# fmt: off
+SPEED_TARGET_CASES: list[tuple[str, dict[int, str] | None, str | None, Targets]] = [
+    ("three hops",     None,               "1.1.1.1", Targets(("192.168.1.1", "10.0.0.1", "198.51.100.1"), "1.1.1.1")),
+    ("one hop",        {1: "192.168.1.1"}, "1.1.1.1", Targets(("192.168.1.1", None, None), "1.1.1.1")),
+    ("reference off",  None,               None,      Targets(("192.168.1.1", "10.0.0.1", "198.51.100.1"), None)),
+]
+# fmt: on
+
+
+@pytest.mark.parametrize(
+    ("description", "hops", "reference", "expected"), SPEED_TARGET_CASES, ids=[c[0] for c in SPEED_TARGET_CASES]
+)
+async def test_speed_test_targets(
+    description: str, hops: dict[int, str] | None, reference: str | None, expected: Targets
+) -> None:
+    """A speed test pings hops 1 to 3 as the last poll found them, and the internet reference when set."""
+    diag = _diag(hops=hops)
+    diag.config.internet_reference = reference
     await diag.run_diagnostics()
-    before = diag.counts.dns_queries
-    assert await diag.check_internet() is True
+    assert diag.speed_test_targets() == expected
+
+
+async def test_quick_dns_check() -> None:
+    """The between-poll DNS check is one DNS query, counted."""
+    diag = _diag()
+    assert await diag.check_dns() is True
     diag._check_dns = AsyncMock(return_value={"success": False, "latency_ms": None})  # type: ignore[method-assign]
-    assert await diag.check_internet() is False
-    assert diag.counts.dns_queries - before == 2
+    assert await diag.check_dns() is False
+    assert (diag.counts.dns_queries, diag.counts.pings) == (2, 0)
 
 
 @pytest.mark.parametrize(
@@ -970,7 +1050,7 @@ async def test_hops_follow_a_changed_path(
     traced: dict[int, str],
     expected: dict[int, str],
 ) -> None:
-    """Known hops are traced again later; one that stopped answering is replaced by a differing address."""
+    """Known hops are traced again later; each position takes the router that answered there (ADR-021)."""
     diag = _diag(hops=known, rtt=answering)
     clock = "solentlabs.internet_health_monitor_core.network_diagnostics.monotonic"
     with patch(clock, return_value=1000.0):

@@ -1,20 +1,22 @@
 """LibreSpeed backend: the public server list and its PHP endpoints (REFERENCES.md § R20).
 
-IHM sends no telemetry; it only fetches the list, probes each server once
-to choose the fastest, and tests against that one.
+IHM sends no telemetry; it only fetches the list, asks each server once
+to choose the quickest to answer, and tests against that one. That is a
+ranking, not a reading (ADR-019).
 """
 
 from __future__ import annotations
 
 import asyncio
 import random
-import ssl
+import time
 from typing import Any, Literal
 
 import aiohttp
 
+from ..bufferbloat import LoadWindows
 from ..speed_test import DataLimit, SpeedTestError, SpeedTestResult, Transfer
-from ._http import HEADERS, REQUEST_TIMEOUT, HttpServer, check_status, measure, probe
+from ._http import HEADERS, REQUEST_TIMEOUT, HttpServer, check_status, measure
 
 SERVER_LIST_URL = "https://librespeed.org/backend-servers/servers.php"
 # garbage.php sends this many 1 MiB chunks per request (the official client's size, R20).
@@ -52,13 +54,21 @@ def _server(entry: dict[str, Any]) -> HttpServer:
         name=str(entry.get("name") or base),
         download_url=lambda _: _url(base, entry["dlURL"], f"ckSize={CHUNKS_PER_REQUEST}"),
         upload_url=lambda: _url(base, entry["ulURL"]),
-        probe_url=lambda: _url(base, entry["pingURL"]),
         upload_bytes=UPLOAD_BYTES,
     )
 
 
+async def answer_s(session: aiohttp.ClientSession, url: str) -> float:
+    """Seconds until a server's ping URL answers: only to rank servers against each other."""
+    start = time.perf_counter()
+    async with session.get(url, headers=HEADERS, timeout=REQUEST_TIMEOUT, allow_redirects=False) as resp:
+        check_status(resp)
+        await resp.read()
+    return time.perf_counter() - start
+
+
 class LibreSpeedBackend:
-    """Download, upload and latency against the fastest public LibreSpeed server."""
+    """Download and upload against the public LibreSpeed server quickest to answer."""
 
     name: Literal["librespeed"] = "librespeed"
 
@@ -68,14 +78,16 @@ class LibreSpeedBackend:
         self._require_tls = require_tls
 
     async def _fastest(self, session: aiohttp.ClientSession) -> HttpServer:
-        """Probe every listed server once, concurrently; return the quickest to answer."""
+        """Ask every listed server once, concurrently; return the quickest to answer."""
         async with session.get(self._list_url, headers=HEADERS, timeout=REQUEST_TIMEOUT, allow_redirects=False) as resp:
             check_status(resp)
             entries = await resp.json(content_type=None)
-        servers = [_server(e) for e in entries if usable(e, self._require_tls)]
-        if not servers:
+        listed = [e for e in entries if usable(e, self._require_tls)]
+        if not listed:
             raise SpeedTestError("LibreSpeed's server list is empty")
-        times = await asyncio.gather(*(probe(session, s) for s in servers), return_exceptions=True)
+        pings = (answer_s(session, _url(_base(e), e["pingURL"])) for e in listed)
+        times = await asyncio.gather(*pings, return_exceptions=True)
+        servers = [_server(e) for e in listed]
         answered = [(t, s) for t, s in zip(times, servers, strict=True) if isinstance(t, float)]
         if not answered:
             raise SpeedTestError("no LibreSpeed server answered")
@@ -86,7 +98,7 @@ class LibreSpeedBackend:
         session: aiohttp.ClientSession,
         limit: DataLimit,
         transfer: Transfer,
-        probe_ssl: ssl.SSLContext | None = None,
+        load: LoadWindows,
     ) -> SpeedTestResult:
         """Run one test."""
-        return await measure(session, self.name, await self._fastest(session), limit, transfer, probe_ssl)
+        return await measure(session, self.name, await self._fastest(session), limit, transfer, load)

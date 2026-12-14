@@ -63,12 +63,13 @@ def auto_enable_custom_integrations(enable_custom_integrations: None) -> Iterato
 
 @pytest.fixture(autouse=True)
 def poll() -> Iterator[AsyncMock]:
-    """Script the core's poll; no tools are reported missing."""
+    """Script the core's poll: no tools missing, pings on Core's unprivileged socket."""
     mock = AsyncMock(return_value=make_result())
     with (
         patch.object(NetworkDiagnostics, "run_diagnostics", mock),
         patch.object(LinuxPlatform, "missing_tools", return_value=[]),
         patch.object(LinuxPlatform, "missing_optional_tools", return_value=[]),
+        patch("solentlabs.internet_health_monitor_core.platforms.linux.choose_icmp_socket", return_value="dgram"),
     ):
         yield mock
 

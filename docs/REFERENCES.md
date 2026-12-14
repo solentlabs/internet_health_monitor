@@ -199,8 +199,7 @@ publishes a permission basis for automated third-party clients.
   [V]. No Python client on PyPI [V].
 - Latency: no dedicated loaded-latency test. The server reports TCPInfo
   `RTT` and `MinRTT` (<https://github.com/m-lab/ndt-server/blob/main/spec/ndt7-protocol.md>) [V].
-  Using them as idle and download loaded latency, and their upload
-  reliability, is [U].
+  IHM does not read them: its speed test latency is its own (ADR-017).
 
 - Locate API v2 (<https://www.measurementlab.net/develop/locate-v2/>) and
   `api/v2/api.go` (github.com/m-lab/locate), read 2026-11-19 [V]:
@@ -328,7 +327,9 @@ RFC 1035 (<https://www.rfc-editor.org/rfc/rfc1035>), read 2026-11-19:
 RCODE 0 no error and 3 "Name Error"), § 4.1.2 question (each label "a
 length octet followed by that number of characters", QTYPE, QCLASS),
 § 3.2.2 TYPE A = 1, § 3.2.4 CLASS IN = 1, § 4.2.1 UDP usage [V]. Used by
-`dns_probe.py`.
+`dns_probe.py`. § 4.2.1, read 2026-12-14 [V]: a resolver retransmits a
+query that gets no answer, and "the minimum retransmission interval
+should be 2-5 seconds".
 
 ## R15. Team Cymru IP-to-ASN mapping
 
@@ -671,7 +672,7 @@ ARCHITECTURE_DECISIONS.md § ADR-018).
 nixpkgs module `nixos/modules/services/home-automation/home-assistant.nix`
 on the `nixos-26.11` branch
 (<https://github.com/NixOS/nixpkgs/blob/nixos-26.11/nixos/modules/services/home-automation/home-assistant.nix>),
-read 2026-12-10 for README.md § NixOS [V]:
+read 2026-12-10 for INSTALL_NIXOS.md [V]:
 
 - The service `path` adds `unixtools.ping` only when the `ping` or
   `wake_on_lan` component is used, and the system call filter allows
@@ -719,6 +720,11 @@ Window IRTT`. Addresses are hexadecimal in the kernel's byte order:
 `01301CAC` on a little-endian host is 172.28.48.1 [V, local test,
 matching `ip route show default`]. The `proc_net(5)` man page does not
 describe the file's columns; the kernel source is the reference.
+`ip-route(8)` (iproute2 6.1.0), read 2026-12-14 [V]: a route's `metric`
+is "the preference value of the route ... routes with lower values are
+preferred". So of several default routes, IHM takes the lowest `Metric`.
+Linux UAPI header `include/uapi/linux/route.h`, read 2026-12-14 [V]:
+`#define RTF_UP 0x0001 /* route usable */`, the `Flags` bit IHM requires.
 
 ## R33. Linux network interface type
 
@@ -854,13 +860,28 @@ leaves the kernel", but these "require driver support and may not be
 available for all devices"; transmit stamps come back through
 `recvmsg()` with `MSG_ERRQUEUE`; `SOF_TIMESTAMPING_TX_SCHED` stamps
 "prior to entering the packet scheduler"; "Always use
-SO_TIMESTAMPING_NEW". `ethtool -T` lists "software-transmit" for a
+SO_TIMESTAMPING_NEW". Read again 2026-12-14 [V]: software stamps are
+"(not necessarily monotonic) system time", so a clock step between two
+stamps moves their difference. `select(2)`
+(<https://man7.org/linux/man-pages/man2/select.2.html>), read
+2026-12-14 [V]: "select() can monitor only file descriptors numbers
+that are less than FD_SETSIZE (1024)"; "use poll(2) or epoll(7), which
+do not suffer this limitation". `ethtool -T` lists "software-transmit" for a
 driver that stamps sends (`net/ethtool/common.c`), and the kernel's
 `tools/testing/selftests/net/txtimestamp.c` tests "software tx
 timestamping" by sending packets [V]. In
 `include/uapi/asm-generic/socket.h`, `SO_TIMESTAMPING_NEW` is 65 and
 `SO_TIMESTAMPING_OLD` 37 [V]. Python's `socket` module defines neither
-(3.14.5) [V, local test].
+(3.14.5) [V, local test]. In `include/uapi/linux/net_tstamp.h`,
+`TX_SOFTWARE` is `1<<1`, `RX_SOFTWARE` `1<<3`, `SOFTWARE` `1<<4`,
+`TX_SCHED` `1<<8` and `OPT_TSONLY` `1<<11`; the doc encourages
+`OPT_TSONLY` "to operate regardless of the setting of sysctl
+net.core.tstamp_allow_data" [V]. A send stamp's type is in `ee_info` of
+the `sock_extended_err` beside it (`include/uapi/linux/errqueue.h`):
+`SCM_TSTAMP_SND` 0, "driver passed skb to NIC", and `SCM_TSTAMP_SCHED`
+1, "data entered the packet scheduler"; that struct comes as
+`IP_RECVERR` (11, `in.h`) or `IPV6_RECVERR` (25, `in6.h`), all read
+2026-12-14 [V].
 
 **iputils `ping`** reads a kernel receive timestamp: it sets
 `SO_TIMESTAMP` and takes the time from the `recvmsg()` control message
@@ -907,6 +928,60 @@ tested.
 | Container as a normal user | 20/20 | refused (EPERM) |
 | Container as root without `CAP_NET_RAW` | 20/20 | refused (EPERM) |
 | WSL as a normal user, `ping_group_range` `1 0` | refused (EACCES) | refused (EPERM) |
+
+## R39. ICMP echo messages
+
+- RFC 792 (<https://www.rfc-editor.org/rfc/rfc792.txt>), "Echo or Echo
+  Reply Message", read 2026-12-14 [V]: type 8 for echo, 0 for echo
+  reply, code 0; then checksum, a 16-bit identifier and a 16-bit
+  sequence number, then data. "The data received in the echo message
+  must be returned in the echo reply message." The identifier and
+  sequence number are "to aid in matching echos and replies". The
+  checksum is "the 16-bit ones's complement of the one's complement sum
+  of the ICMP message starting with the ICMP Type", computed with the
+  checksum field zero, and an odd length padded with one zero octet.
+- RFC 1071 (<https://www.rfc-editor.org/rfc/rfc1071.txt>), read
+  2026-12-14 [V]: "To check a checksum, the 1's complement sum is
+  computed over the same set of octets, including the checksum field.
+  If the result is all 1 bits (-0 in 1's complement arithmetic), the
+  check succeeds."
+- Linux `net/ipv4/ping.c`
+  (<https://github.com/torvalds/linux/blob/master/net/ipv4/ping.c>),
+  read 2026-12-14 [V]: on an unprivileged ICMP socket the kernel sets
+  the checksum and replaces the identifier with the socket's own port
+  (`pfh.icmph.un.echo.id = inet->inet_sport`), delivers a reply only to
+  the socket whose port matches its identifier (`ping_lookup`), and
+  returns it from the ICMP header on ("Push ICMP header back").
+- `raw(7)` (<https://man7.org/linux/man-pages/man7/raw.7.html>), read
+  2026-12-14 [V]: on a raw socket "For receiving, the IP header is
+  always included in the packet", and "All packets or errors matching
+  the protocol number specified for the raw socket are passed to this
+  socket", so a raw socket also sees other programs' echo replies.
+
+**License:** RFCs under the IETF Trust Legal Provisions (BCP 78); the
+kernel GPL-2.0; man-pages per their own notices. **Reuse:** the message
+format and the checksum method. **Cite only:** text and code.
+
+## R40. How traceroute finds hops
+
+- `traceroute(8)`, Traceroute for Linux
+  (<https://man7.org/linux/man-pages/man8/traceroute.8.html>), read
+  2026-12-14 [V]: it "utilizes the IP protocol's time to live (TTL)
+  field and attempts to elicit an ICMP TIME_EXCEEDED response from each
+  gateway along the path", "launching probe packets with a small ttl".
+  The default method sends "udp datagrams with so-called "unlikely"
+  destination ports"; the first is 33434, "then for each next probe it
+  is incremented by one". `-q` sets the probes per hop, `-w` how long
+  to wait for each, `-m` the largest TTL.
+- RFC 2992 (<https://www.rfc-editor.org/rfc/rfc2992.txt>), § 1, read
+  2026-12-14 [V]: a router with several equal-cost next hops picks one
+  by "performing a hash (e.g., CRC16) over the packet header fields
+  that identify a flow". Probes that differ in those fields can take
+  different parallel routers. Where ISPs place such routers is not
+  stated.
+
+**License:** man-pages per their own notices; RFCs under the IETF Trust
+Legal Provisions (BCP 78). **Cite only:** text.
 
 ## Open Verification Items
 

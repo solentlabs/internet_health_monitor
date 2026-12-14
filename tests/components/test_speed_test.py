@@ -17,8 +17,8 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
-from homeassistant.util.ssl import SSL_ALPN_HTTP11, SSLCipherList, client_context
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.internet_health_monitor.config_flow import DEFAULTS
@@ -33,9 +33,10 @@ from custom_components.internet_health_monitor.const import (
 )
 from custom_components.internet_health_monitor.coordinator import NOTIFICATION_ID, STORAGE_KEY, next_automatic_test
 from custom_components.internet_health_monitor.diagnostics import async_get_config_entry_diagnostics
+from solentlabs.internet_health_monitor_core.network_diagnostics import NetworkDiagnostics
 from solentlabs.internet_health_monitor_core.speed_test import DataLimit, SpeedTestError, SpeedTestResult
 
-from .conftest import SetupEntry, entity_id, set_options
+from .conftest import SetupEntry, entity_id, make_result, set_options
 
 RESULT = SpeedTestResult(
     backend="cloudflare",
@@ -51,6 +52,8 @@ RESULT = SpeedTestResult(
     upload_ended_by="data_limit",
     download_s=10.0,
     upload_s=6.2,
+    hop_download_latency_ms=[1.4, 9.8, None],
+    hop_upload_latency_ms=[1.6, 290.2, 301.5],
 )
 # Automatic tests are off unless a test is about them, so time moving never starts one by accident.
 CLOUDFLARE = {CONF_SPEED_TEST_BACKEND: "cloudflare", CONF_SPEED_TEST_AUTOMATIC: False}
@@ -64,6 +67,7 @@ SPEED_SENSORS = [
     "speed_test_download_latency_increase",
     "speed_test_upload_latency_increase",
     "speed_test_bufferbloat_grade",
+    *(f"speed_test_hop_{hop}_{direction}_latency" for hop in (1, 2, 3) for direction in ("download", "upload")),
 ]
 
 
@@ -151,6 +155,9 @@ async def test_never_runs_on_its_own(hass: HomeAssistant, setup_entry: SetupEntr
 # │ download latency increase    │ 36.5     │
 # │ upload latency increase      │ 298.0    │
 # │ bufferbloat grade            │ d (D)    │
+# │ hop 1 latency, download      │ 1.4      │
+# │ hop 2 latency, upload        │ 290.2    │
+# │ hop 3 latency, download      │ unknown  │
 # └──────────────────────────────┴──────────┘
 # fmt: off
 STATE_CASES: list[tuple[str, str]] = [
@@ -163,6 +170,9 @@ STATE_CASES: list[tuple[str, str]] = [
     ("speed_test_download_latency_increase", "36.5"),
     ("speed_test_upload_latency_increase",   "298.0"),
     ("speed_test_bufferbloat_grade",         "d"),
+    ("speed_test_hop_1_download_latency",    "1.4"),
+    ("speed_test_hop_2_upload_latency",      "290.2"),
+    ("speed_test_hop_3_download_latency",    STATE_UNKNOWN),
 ]
 # fmt: on
 
@@ -176,8 +186,9 @@ async def test_press_runs_and_fills_sensors(
     await _press(hass, entry)
     assert speed_test.call_args.args[0] == "cloudflare"
     assert speed_test.call_args.args[2] == DataLimit(250, 250)
-    # The very context HA's shared session verifies servers with (helpers/aiohttp_client.py _async_get_connector).
-    assert speed_test.call_args.kwargs["probe_ssl"] is client_context(SSLCipherList.PYTHON_DEFAULT, SSL_ALPN_HTTP11)
+    # Latency pings what the poll found, through the poll's own platform (ADR-017).
+    diagnostics = entry.runtime_data.diagnostics
+    assert speed_test.call_args.args[3:] == (diagnostics.speed_test_targets(), diagnostics.platform)
     assert _state(hass, entry, key) == expected
     attrs = hass.states.get(entity_id(hass, "sensor", entry, key) or "")
     assert attrs is not None
@@ -723,7 +734,7 @@ async def test_unload_stops_waiting_at_the_test_timeout(
     release = await _hold(speed_test)
     press = hass.async_create_task(_press(hass, entry))
     await _started(speed_test)
-    with patch("custom_components.internet_health_monitor.coordinator.SPEED_TEST_UNLOAD_WAIT_S", 0.01):
+    with patch("custom_components.internet_health_monitor.coordinator.SPEED_TEST_TIMEOUT_S", 0.01):
         assert await hass.config_entries.async_unload(entry.entry_id)
     release.set()
     await press
@@ -831,6 +842,114 @@ async def test_poll_waits_for_a_running_test(
     await press
     await refresh
     assert poll.call_count == polls + 1
+
+
+# What is measuring when a test is pressed -> the test starts only once it has finished.
+# fmt: off
+IN_FLIGHT_CASES: list[str] = ["poll", "quick check"]
+# fmt: on
+
+
+@pytest.mark.parametrize("measuring", IN_FLIGHT_CASES)
+async def test_test_waits_for_a_running_measurement(
+    hass: HomeAssistant, setup_entry: SetupEntry, speed_test: AsyncMock, poll: AsyncMock, measuring: str
+) -> None:
+    """A poll or quick check already running when a test is pressed finishes first, so it never reads the load."""
+    entry = await setup_entry(**CLOUDFLARE)
+    coordinator = entry.runtime_data.coordinator
+    release = asyncio.Event()
+
+    async def held(*_: Any, **__: Any) -> Any:
+        await release.wait()
+        return make_result() if measuring == "poll" else True
+
+    check = AsyncMock(side_effect=held)
+    started = poll if measuring == "poll" else check
+    before = started.await_count
+    with patch.object(NetworkDiagnostics, "check_gateway", check):
+        if measuring == "poll":
+            poll.side_effect = held
+            running = hass.async_create_task(coordinator.async_refresh())
+        else:
+            running = hass.async_create_task(coordinator._async_quick_check("gateway", dt_util.utcnow()))
+        while started.await_count == before:
+            await asyncio.sleep(0)
+        press = hass.async_create_task(_press(hass, entry))
+        for _ in range(20):
+            await asyncio.sleep(0)
+        speed_test.assert_not_called()
+        release.set()
+        await running
+        await press
+    speed_test.assert_called_once()
+
+
+async def test_waiting_for_a_test_counts_from_its_start(
+    hass: HomeAssistant, setup_entry: SetupEntry, speed_test: AsyncMock, poll: AsyncMock
+) -> None:
+    """A test waiting out a running poll has not started: nothing waiting for it gives up during that wait."""
+    entry = await setup_entry(**CLOUDFLARE)
+    release = asyncio.Event()
+
+    async def held(*_: Any, **__: Any) -> Any:
+        await release.wait()
+        return make_result()
+
+    poll.side_effect = held
+    before = poll.await_count
+    running = hass.async_create_task(entry.runtime_data.coordinator.async_refresh())
+    while poll.await_count == before:
+        await asyncio.sleep(0)
+    press = hass.async_create_task(_press(hass, entry))
+    for _ in range(20):
+        await asyncio.sleep(0)
+    with patch("custom_components.internet_health_monitor.coordinator.SPEED_TEST_TIMEOUT_S", 0.05):
+        waiter = hass.async_create_task(entry.runtime_data.speed_test.async_wait_for_test())
+        await asyncio.sleep(0.2)  # the poll runs past the timeout; the test has not begun
+        assert not waiter.done()
+        release.set()
+        await running
+        await press
+        assert await waiter
+    speed_test.assert_called_once()
+
+
+async def test_updating_a_speed_test_entity_runs_no_test(
+    hass: HomeAssistant, setup_entry: SetupEntry, speed_test: AsyncMock
+) -> None:
+    """homeassistant.update_entity on a speed test sensor or the button starts nothing: tests start only from a press
+    or the schedule, which keep to the limits."""
+    assert await async_setup_component(hass, "homeassistant", {})
+    entry = await setup_entry(**CLOUDFLARE)
+    targets = [entity_id(hass, "sensor", entry, key) for key in SPEED_SENSORS]
+    targets.append(entity_id(hass, "button", entry, "run_speed_test"))
+    await hass.services.async_call("homeassistant", "update_entity", {"entity_id": targets}, blocking=True)
+    await hass.async_block_till_done()
+    speed_test.assert_not_called()
+
+
+async def test_quick_check_waits_for_a_running_test(
+    hass: HomeAssistant, setup_entry: SetupEntry, speed_test: AsyncMock, poll: AsyncMock
+) -> None:
+    """A quick check due during a test runs when it ends, so the test's load never turns a sensor off (ADR-012)."""
+    entry = await setup_entry(**CLOUDFLARE)
+    coordinator = entry.runtime_data.coordinator
+    poll.return_value = make_result(gateway_reachable=False)
+    await coordinator.async_refresh()  # a failure: a quick check is due in 5 s
+    check = AsyncMock(return_value=True)
+    with patch.object(NetworkDiagnostics, "check_gateway", check):
+        release = await _hold(speed_test)
+        press = hass.async_create_task(_press(hass, entry))
+        await _started(speed_test)
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=10))
+        for _ in range(20):
+            await asyncio.sleep(0)
+        check.assert_not_called()
+        release.set()
+        await press
+        await hass.async_block_till_done()
+    check.assert_called_once()
+    assert coordinator.reachability["gateway"].state == "up"
 
 
 async def test_waiting_run_uses_the_limit_it_reserved(

@@ -12,7 +12,7 @@ title: Network Health
 entities:
   - entity: sensor.internet_health_hop_1_latency_gateway
     name: Gateway
-  - entity: sensor.internet_health_hop_2_latency_isp
+  - entity: sensor.internet_health_hop_2_latency
     name: Hop 2
   - entity: sensor.internet_health_hop_3_latency
     name: Hop 3
@@ -33,8 +33,8 @@ hours_to_show: 24
 entities:
   - entity: sensor.internet_health_hop_1_latency_gateway
     name: Hop 1 (Gateway)
-  - entity: sensor.internet_health_hop_2_latency_isp
-    name: Hop 2 (ISP)
+  - entity: sensor.internet_health_hop_2_latency
+    name: Hop 2
   - entity: sensor.internet_health_hop_3_latency
     name: Hop 3
   - entity: sensor.internet_health_internet_latency
@@ -60,8 +60,8 @@ cards:
       yellow: 20
       red: 50
   - type: gauge
-    entity: sensor.internet_health_hop_2_latency_isp
-    name: ISP Latency
+    entity: sensor.internet_health_hop_2_latency
+    name: Hop 2 Latency
     min: 0
     max: 100
     severity:
@@ -93,7 +93,7 @@ entities:
   - entity: sensor.internet_health_hop_1_latency_gateway
     name: Hop 1
     color: "#4CAF50"
-  - entity: sensor.internet_health_hop_2_latency_isp
+  - entity: sensor.internet_health_hop_2_latency
     name: Hop 2
     color: "#2196F3"
   - entity: sensor.internet_health_hop_3_latency
@@ -122,14 +122,16 @@ entities:
     name: Gateway Status
   - entity: binary_sensor.internet_health_internet_reachable
     name: Internet Status
+  - entity: binary_sensor.internet_health_dns_resolving
+    name: DNS Status
   - type: divider
   - entity: sensor.internet_health_hop_1_latency_gateway
     secondary_info: last-updated
   - entity: sensor.internet_health_hop_1_jitter_gateway
   - entity: sensor.internet_health_hop_1_packet_loss_gateway
   - type: divider
-  - entity: sensor.internet_health_hop_2_latency_isp
-    name: Hop 2 (ISP)
+  - entity: sensor.internet_health_hop_2_latency
+    name: Hop 2
   - entity: sensor.internet_health_hop_3_latency
     name: Hop 3
   - entity: sensor.internet_health_internet_latency
@@ -175,12 +177,12 @@ title: Network Path
 content: >
   ## Current Latency Through Network Path
 
-  | Hop | Target | Latency |
-  |-----|--------|---------|
-  | 1 | Gateway | {{ states('sensor.internet_health_hop_1_latency_gateway') }} ms |
-  | 2 | ISP | {{ states('sensor.internet_health_hop_2_latency_isp') }} ms |
-  | 3 | Next router | {{ states('sensor.internet_health_hop_3_latency') }} ms |
-  | - | DNS | {{ states('sensor.internet_health_dns_latency') }} ms |
+  | Target | Latency |
+  |--------|---------|
+  | Gateway | {{ states('sensor.internet_health_hop_1_latency_gateway') }} ms |
+  | Hop 2 | {{ states('sensor.internet_health_hop_2_latency') }} ms |
+  | Hop 3 | {{ states('sensor.internet_health_hop_3_latency') }} ms |
+  | DNS | {{ states('sensor.internet_health_dns_latency') }} ms |
 
   ---
 
@@ -190,7 +192,7 @@ content: >
 
   **Gateway IP:** {{ state_attr('sensor.internet_health_hop_1_latency_gateway', 'hop_ip') }}
 
-  **Hop 2 IP:** {{ state_attr('sensor.internet_health_hop_2_latency_isp', 'hop_ip') }}
+  **Hop 2 IP:** {{ state_attr('sensor.internet_health_hop_2_latency', 'hop_ip') }}
 ```
 
 ## Complete Dashboard Example
@@ -216,7 +218,7 @@ cards:
     entities:
       - entity: sensor.internet_health_hop_1_latency_gateway
         name: Hop 1
-      - entity: sensor.internet_health_hop_2_latency_isp
+      - entity: sensor.internet_health_hop_2_latency
         name: Hop 2
       - entity: sensor.internet_health_hop_3_latency
         name: Hop 3
@@ -251,7 +253,7 @@ cards:
     hours_to_show: 6
     entities:
       - entity: sensor.internet_health_hop_1_latency_gateway
-      - entity: sensor.internet_health_hop_2_latency_isp
+      - entity: sensor.internet_health_hop_2_latency
       - entity: sensor.internet_health_hop_3_latency
 
   # Controls
@@ -363,7 +365,7 @@ actions:
       title: "Daily Network Report"
       message: >
         Gateway: {{ states('sensor.internet_health_hop_1_latency_gateway') }} ms
-        ISP: {{ states('sensor.internet_health_hop_2_latency_isp') }} ms
+        Hop 2: {{ states('sensor.internet_health_hop_2_latency') }} ms
         Internet: {{ states('sensor.internet_health_internet_latency') }} ms
         DNS: {{ states('sensor.internet_health_dns_latency') }} ms
 ```

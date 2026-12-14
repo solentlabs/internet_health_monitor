@@ -44,9 +44,9 @@ CARD_OPTIONS_SCHEMA = probatio.Schema(
 # the label.
 Row = tuple[str, str, str]
 
-# Where hops 1 and 2 usually are (common.card_* keys); hop 3 has no such place, so it is named by
-# number only.
-HOP_PLACES = {1: "card_gateway", 2: "card_isp"}
+# Hop 1 is the gateway, as the default route names it; who runs any other hop is not observed,
+# so it is named by number only (ADR-004).
+HOP_PLACES = {1: "card_gateway"}
 _HOPS = range(1, NUM_HOPS + 1)
 
 
@@ -60,6 +60,7 @@ def _status(text: Text) -> list[Row]:
     return [
         ("binary_sensor", "gateway_reachable", text("card_gateway")),
         ("binary_sensor", "internet_reachable", text("card_internet")),
+        ("binary_sensor", "dns_resolving", text("card_dns")),
         ("sensor", "dns_latency", text("card_dns_latency")),
         ("button", "refresh_diagnostics", text("card_refresh")),
     ]
@@ -90,6 +91,16 @@ def _graphs(text: Text) -> list[tuple[str, str, list[Row]]]:
     ]
 
 
+def _during(text: Text, direction: str, hop: int) -> str:
+    """A hop's label while *direction* is loaded: "Hop 2 during upload"."""
+    place = _place(text, hop)
+    return (
+        text("card_during_download", place=place)
+        if direction == "download"
+        else text("card_during_upload", place=place)
+    )
+
+
 def _speed_test(text: Text) -> list[Row]:
     """The speed test card's readings."""
     return [
@@ -98,6 +109,12 @@ def _speed_test(text: Text) -> list[Row]:
         ("sensor", "speed_test_idle_latency", text("card_idle_latency")),
         ("sensor", "speed_test_download_latency", text("card_download_latency")),
         ("sensor", "speed_test_upload_latency", text("card_upload_latency")),
+        # Each hop while loaded, in path order, so a rise can be followed to where it starts (ADR-017).
+        *(
+            ("sensor", f"speed_test_hop_{hop}_{direction}_latency", _during(text, direction, hop))
+            for direction in ("download", "upload")
+            for hop in _HOPS
+        ),
     ]
 
 
@@ -320,7 +337,8 @@ def _parts(registry: er.EntityRegistry, entry_id: str, options: dict[str, Any], 
         parts += [_grade_gauge(row) for row in rows(_grade(text))]
         if directions := rows(_bufferbloat(text)):
             parts.append(_direction_gauges(directions))
-        parts.append(_graph(text("card_throughput"), rows(_throughput(text)), hours))
+        if throughput := rows(_throughput(text)):
+            parts.append(_graph(text("card_throughput"), throughput, hours))
     return parts
 
 

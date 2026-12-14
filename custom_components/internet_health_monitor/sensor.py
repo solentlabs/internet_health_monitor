@@ -138,8 +138,8 @@ REFERENCE_SENSORS: tuple[ResultSensorEntityDescription, ...] = (
     ),
 )
 
-# Connection types Core can classify; "unknown" reads as the unknown state.
-CONNECTION_TYPES = ["ethernet", "wifi", "bridge", "veth"]
+# Connection types Core reads from Linux (ADR-022); "unknown" reads as the unknown state.
+CONNECTION_TYPES = ["wifi", "bridge", "virtual", "ethernet"]
 
 CONNECTION_TYPE_SENSOR = ResultSensorEntityDescription(
     key="connection_type",
@@ -193,6 +193,17 @@ _MS: dict[str, Any] = {
     "device_class": SensorDeviceClass.DURATION,
 }
 
+
+def _hop_loaded(direction: str, hop: int) -> Callable[[SpeedTestResult], StateType]:
+    """A hop's mean latency while *direction* was loaded; None without a reading."""
+
+    def value(r: SpeedTestResult) -> StateType:
+        means = r.hop_download_latency_ms if direction == "download" else r.hop_upload_latency_ms
+        return means[hop - 1] if hop <= len(means) else None
+
+    return value
+
+
 # Core's grade (Waveform's scale, R3) -> state; HA state keys allow no "+".
 GRADES: dict[str, str] = {"A+": "a_plus", "A": "a", "B": "b", "C": "c", "D": "d", "F": "f"}
 
@@ -222,6 +233,12 @@ SPEED_TEST_SENSORS: tuple[SpeedTestSensorEntityDescription, ...] = (
     # Bufferbloat: loaded minus idle latency per direction, and Waveform's grade of the worse.
     _speed("download_latency_increase", lambda r: r.download_latency_increase_ms, **_MS),
     _speed("upload_latency_increase", lambda r: r.upload_latency_increase_ms, **_MS),
+    # Each hop while loaded, so a rise can be followed along the path (ADR-017).
+    *(
+        _speed(f"hop_{hop}_{direction}_latency", _hop_loaded(direction, hop), **_MS)
+        for hop in range(1, NUM_HOPS + 1)
+        for direction in ("download", "upload")
+    ),
     _speed(
         "bufferbloat_grade",
         lambda r: GRADES[r.bufferbloat_grade] if r.bufferbloat_grade else None,

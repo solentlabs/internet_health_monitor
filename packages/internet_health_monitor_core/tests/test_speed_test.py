@@ -4,33 +4,21 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import datetime
-import ipaddress
-import itertools
 import json
-import ssl
-import threading
-import time
-from collections.abc import AsyncIterator, Callable, Iterator, Sequence
-from dataclasses import dataclass
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import aiohttp
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.x509.oid import NameOID
 
 from solentlabs.internet_health_monitor_core import speed_test, speed_test_runner, timing
-from solentlabs.internet_health_monitor_core.backends import _http, cloudflare
+from solentlabs.internet_health_monitor_core.backends import _http
 from solentlabs.internet_health_monitor_core.backends.cloudflare import CloudflareBackend
 from solentlabs.internet_health_monitor_core.backends.librespeed import LibreSpeedBackend
 from solentlabs.internet_health_monitor_core.backends.ndt7 import PROTOCOL, Ndt7Backend
+from solentlabs.internet_health_monitor_core.bufferbloat import LoadWindows
 from solentlabs.internet_health_monitor_core.speed_test import (
     USER_AGENT,
     DataLimit,
@@ -46,12 +34,11 @@ from solentlabs.internet_health_monitor_core.speed_test_runner import run_speed_
 pytestmark = pytest.mark.usefixtures("socket_enabled")
 
 LIMIT = DataLimit(4, 4)  # MB per direction: keeps every test fast
-# How long the event loop stays busy while a probe's reply arrives (ADR-019)
-BUSY_LOOP_S = 0.3
 BLOCK = b"\0" * 65536
 SLOW_BLOCK_S = 0.01
+UPLOAD_REPORTED = 2_000_000  # bytes the fake M-Lab server says it received in 1 s: 16 Mbit/s
 
-# A server answers a load or probe request with a redirect -> the test fails; the target gets nothing.
+# A server answers a load or ranking request with a redirect -> the test fails; the target gets nothing.
 # A server answers with JSON of the wrong shape -> SpeedTestError, as every failure.
 # fmt: off
 MALFORMED_CASES: list[tuple[str, str, Any]] = [
@@ -67,33 +54,9 @@ REDIRECT_CASES: list[tuple[str, str]] = [
     ("cloudflare", "/__down"),               # download stream
     ("cloudflare", "/__up"),                 # upload stream
     ("librespeed", "/backend/garbage.php"),  # download stream
-    ("librespeed", "/backend/empty.php"),    # probe and upload
-]
-# fmt: on
-
-# Idle probe readings in order of starting (ms; None fails; STALL never answers) -> idle latency: the
-# mean of every answer in the window after the warm-up (one reading per probe connection, never
-# counted). Waveform's idle phase, scheduling and statistic (REFERENCES.md § R3).
-# ┌────────────────────────┬────────────────────────────────┬──────┐
-# │ description            │ readings after the warm-up     │ idle │
-# ├────────────────────────┼────────────────────────────────┼──────┤
-# │ warm-up left out       │ 10, 12, 11                     │ 11   │
-# │ mean, not median       │ 10, 10, 40                     │ 20   │
-# │ reads past ten probes  │ 10 x12, 49                     │ 13   │
-# │ failed probe skipped   │ 10, fail, 12                   │ 11   │
-# │ stall holds up nothing │ stall, 10, 20                  │ 15   │
-# │ no answer after it     │ (none)                         │ None │
-# └────────────────────────┴────────────────────────────────┴──────┘
-STALL = "stall"
-WARM_UP: list[float | str | None] = [500.0] * 6  # _http.PROBE_CONNECTIONS
-# fmt: off
-IDLE_CASES: list[tuple[str, Sequence[float | str | None], float | None]] = [
-    ("warm-up left out",       [*WARM_UP, 10.0, 12.0, 11.0],           11.0),
-    ("mean, not median",       [*WARM_UP, 10.0, 10.0, 40.0],           20.0),
-    ("reads past ten probes",  [*WARM_UP, *[10.0] * 12, 49.0],         13.0),
-    ("failed probe skipped",   [*WARM_UP, 10.0, None, 12.0],           11.0),
-    ("stall holds up nothing", [*WARM_UP, STALL, 10.0, 20.0],          15.0),
-    ("no answer after it",     WARM_UP,                                None),
+    ("librespeed", "/backend/empty.php"),    # ranking and upload
+    ("mlab",       "/ndt/v7/download"),      # WebSocket handshake
+    ("mlab",       "/ndt/v7/upload"),        # WebSocket handshake
 ]
 # fmt: on
 
@@ -109,6 +72,7 @@ class Fake:
         self.redirect: set[str] = set()  # paths that answer 302 to /elsewhere (a server pointing load at a LAN device)
         self.locate_status = 200
         self.slow = False  # load moves one block per SLOW_BLOCK_S each way: a line slower than the limit
+        self.ndt_close_after: int | None = None  # bytes after which the M-Lab upload closes, as ndt-server at 10 s
         self.base = ""
 
     @web.middleware
@@ -127,7 +91,7 @@ class Fake:
 
     async def stream(self, request: web.Request, size: int) -> web.StreamResponse:
         """Send *size* bytes."""
-        resp = web.StreamResponse(headers={"server-timing": "cfRequestDuration;dur=0.5"})
+        resp = web.StreamResponse()
         await resp.prepare(request)
         sent = 0
         while sent < size:
@@ -143,7 +107,7 @@ class Fake:
         return await self.stream(request, int(request.query["bytes"]))
 
     async def sink(self, request: web.Request) -> web.Response:
-        """Accept an upload or a probe."""
+        """Accept an upload."""
         async for _ in request.content.iter_chunked(len(BLOCK)):
             if self.slow:
                 await asyncio.sleep(SLOW_BLOCK_S)
@@ -188,24 +152,27 @@ class Fake:
         ws = web.WebSocketResponse(protocols=(PROTOCOL,))
         await ws.prepare(request)
         assert ws.ws_protocol == PROTOCOL
-        for rtt in (20000, 30000, 70000):  # mean 40 ms, median 30
+        for _ in range(3):
             for _ in range(10):
                 await ws.send_bytes(BLOCK)
-            await ws.send_str(json.dumps({"TCPInfo": {"RTT": rtt, "MinRTT": 10000}}))
+            await ws.send_str(json.dumps({"AppInfo": {"NumBytes": 1, "ElapsedTime": 1}}))
         await ws.send_str("not json")
         await ws.close()
         return ws
 
     async def ndt_upload(self, request: web.Request) -> web.WebSocketResponse:
-        """ndt7 upload: count bytes and report them, as the server does."""
+        """ndt7 upload: report what it received, as the server does; here always UPLOAD_REPORTED in 1 s."""
         ws = web.WebSocketResponse(protocols=(PROTOCOL,))
         await ws.prepare(request)
+        await ws.send_str("not json")  # ignored, as any message that is not a measurement
         received = 0
         async for msg in ws:
             if msg.type is aiohttp.WSMsgType.BINARY:
                 received += len(msg.data)
-                info = {"AppInfo": {"NumBytes": received, "ElapsedTime": 1_000_000}, "TCPInfo": {"RTT": 50000}}
-                await ws.send_str(json.dumps(info))
+                await ws.send_str(json.dumps({"AppInfo": {"NumBytes": UPLOAD_REPORTED, "ElapsedTime": 1_000_000}}))
+                if self.ndt_close_after is not None and received >= self.ndt_close_after:
+                    await ws.close()  # the server ends its upload measurement, as ndt-server does (R9)
+                    break
         return ws
 
     def app(self) -> web.Application:
@@ -228,33 +195,10 @@ def limit_ends_each_direction(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make every run's order fixed, so results never depend on how busy the machine is.
 
     The data limit, never the clock, ends a direction: 4 MB moves on loopback in milliseconds,
-    and the window is only a guard against a hung test. Each direction's load starts after a
-    probe has answered, since on loopback the limit is otherwise reached before any probe returns.
+    and the window is only a guard against a hung test.
     """
     monkeypatch.setattr(timing, "SPEED_TEST_DIRECTION_S", 30.0)
     monkeypatch.setattr(timing, "SPEED_TEST_WARMUP_S", 0.1)
-    monkeypatch.setattr(timing, "SPEED_TEST_PROBE_INTERVAL_S", 0.02)
-    monkeypatch.setattr(timing, "SPEED_TEST_IDLE_S", 0.05)
-    answered = [0]
-    original_probe = _http.probe
-
-    async def counted_probe(session: aiohttp.ClientSession, server: _http.HttpServer) -> float:
-        result = await original_probe(session, server)
-        answered[0] += 1
-        return result
-
-    def after_a_probe(stream: _http.StreamFn) -> _http.StreamFn:
-        async def gated(session: aiohttp.ClientSession, server: _http.HttpServer, index: int, counter: Any) -> None:
-            seen = answered[0]
-            while answered[0] == seen:
-                await asyncio.sleep(0.001)
-            await stream(session, server, index, counter)
-
-        return gated
-
-    monkeypatch.setattr(_http, "probe", counted_probe)
-    monkeypatch.setattr(_http, "_download_stream", after_a_probe(_http._download_stream))
-    monkeypatch.setattr(_http, "_upload_stream", after_a_probe(_http._upload_stream))
 
 
 @pytest.fixture
@@ -284,7 +228,7 @@ BACKENDS: dict[str, Callable[[str], SpeedTestBackend]] = {
 # ┌──────────────┬───────────────────────────────┬────────────────────────┬─────────────────────────────────┐
 # │ backend      │ server named                  │ ended by (down, up)    │ description                     │
 # ├──────────────┼───────────────────────────────┼────────────────────────┼─────────────────────────────────┤
-# │ cloudflare   │ speed.cloudflare.com          │ data limit, data limit │ server-timing subtracted        │
+# │ cloudflare   │ speed.cloudflare.com          │ data limit, data limit │ one fixed server                │
 # │ librespeed   │ Example                       │ data limit, data limit │ dead and incomplete entries out │
 # │ mlab         │ mlab1-example (Example City)  │ time, data limit       │ the server ends its download    │
 # └──────────────┴───────────────────────────────┴────────────────────────┴─────────────────────────────────┘
@@ -301,14 +245,17 @@ RUN_CASES: list[tuple[str, str, tuple[str, str]]] = [
 async def test_backend_measures_both_directions(
     fake: Fake, session: aiohttp.ClientSession, name: str, server: str, ended_by: tuple[str, str]
 ) -> None:
-    """Each backend returns throughput both ways, every latency, data used, what ended each direction and when."""
-    result = await BACKENDS[name](fake.base).run(session, LIMIT, Transfer())
+    """Each backend loads both ways, marking each direction's load, and reports throughput but no latency (ADR-017)."""
+    load = LoadWindows()
+    result = await BACKENDS[name](fake.base).run(session, LIMIT, Transfer(), load)
     assert isinstance(result, SpeedTestResult)
     assert (result.backend, result.server) == (name, server)
     assert (result.download_ended_by, result.upload_ended_by) == ended_by
     assert result.download_s is not None and result.upload_s is not None  # loopback: well under 0.1 s
     assert result.download_mbps > 0 and result.upload_mbps > 0
-    assert None not in (result.idle_latency_ms, result.download_latency_ms, result.upload_latency_ms)
+    assert (result.idle_latency_ms, result.download_latency_ms, result.upload_latency_ms) == (None, None, None)
+    (down_start, down_end), (up_start, up_end) = load.windows["download"], load.windows["upload"]
+    assert down_start < down_end <= up_start < up_end
     assert result.data_used_mb == pytest.approx(result.downloaded_mb + result.uploaded_mb, abs=0.11)
     assert result.downloaded_mb > 0 and result.uploaded_mb > 0
     # Download stops at the limit; upload overshoots by what moves in one 50 ms check on loopback.
@@ -335,7 +282,7 @@ async def test_time_ends_a_slow_line(
     monkeypatch.setattr(_http, "_run_until", recorded)
     loop = asyncio.get_running_loop()
     start = loop.time()
-    result = await CloudflareBackend(fake.base).run(session, DataLimit(10**6, 10**6), Transfer())
+    result = await CloudflareBackend(fake.base).run(session, DataLimit(10**6, 10**6), Transfer(), LoadWindows())
     assert loop.time() - start >= 2 * window  # time, not the limit, ended both directions
     assert (result.download_ended_by, result.upload_ended_by) == ("time", "time")
     assert result.download_s == pytest.approx(window, abs=0.1)
@@ -347,111 +294,46 @@ async def test_time_ends_a_slow_line(
     assert result.download_mbps <= (down_end - down_warm) * 8 / 1e6 / (window - warmup) * 1.01
 
 
-async def test_ndt7_latency_and_upload_come_from_the_server(fake: Fake, session: aiohttp.ClientSession) -> None:
-    """Idle is MinRTT, download latency the mean RTT, upload throughput the server's byte count."""
-    result = await Ndt7Backend(f"{fake.base}/locate", require_tls=False).run(session, LIMIT, Transfer())
-    assert (result.idle_latency_ms, result.download_latency_ms, result.upload_latency_ms) == (10.0, 40.0, 50.0)
+async def test_ndt7_upload_comes_from_the_server(fake: Fake, session: aiohttp.ClientSession) -> None:
+    """NDT7 upload throughput is the byte count the server reports, not what left the client (R9)."""
+    result = await Ndt7Backend(f"{fake.base}/locate", require_tls=False).run(session, LIMIT, Transfer(), LoadWindows())
+    assert result.upload_mbps == UPLOAD_REPORTED * 8 / 1e6
 
 
-async def test_cloudflare_subtracts_server_time(fake: Fake, session: aiohttp.ClientSession) -> None:
-    """A probe's time excludes the processing time Cloudflare reports."""
-    server = _http.HttpServer(
-        name="x",
-        download_url=lambda _: "",
-        upload_url=lambda: "",
-        probe_url=lambda: f"{fake.base}/__down?bytes=0",
-        server_time_ms=lambda _: 1e9,
+async def test_ndt7_server_ends_the_upload(fake: Fake, session: aiohttp.ClientSession) -> None:
+    """ndt-server closes the upload when its measurement ends (R9): the test ends there, with the server's count."""
+    fake.ndt_close_after = 1_000_000
+    result = await Ndt7Backend(f"{fake.base}/locate", require_tls=False).run(
+        session, DataLimit(4, 1000), Transfer(), LoadWindows()
     )
-    assert await _http.probe(session, server) == 0.0
-
-
-# ┌───────────────────────────────────────────────┬──────────────────────────────┐
-# │ server-timing header                          │ ms subtracted                │
-# ├───────────────────────────────────────────────┼──────────────────────────────┤
-# │ cfRequestDuration;dur=12.5                    │ 12.5                         │
-# │ cfReqDur;dur=3                                │ 3                            │
-# │ cfSpeedA;dur=1, cfSpeedB;dur=2                │ 3 (summed)                   │
-# │ (none)                                        │ 0                            │
-# └───────────────────────────────────────────────┴──────────────────────────────┘
-# fmt: off
-SERVER_TIMING_CASES: list[tuple[str, float]] = [
-    ("cfRequestDuration;dur=12.5",     12.5),
-    ("cfReqDur;dur=3",                 3.0),
-    ("cfSpeedA;dur=1, cfSpeedB;dur=2", 3.0),
-    ("",                               0.0),
-]
-# fmt: on
-
-
-@pytest.mark.parametrize("description,readings,expected", IDLE_CASES, ids=[c[0] for c in IDLE_CASES])
-async def test_idle_latency_spans_the_window(
-    monkeypatch: pytest.MonkeyPatch, description: str, readings: Sequence[float | str | None], expected: float | None
-) -> None:
-    """Idle latency keeps probing for the whole idle window; a stalled probe holds up no other."""
-    assert len(WARM_UP) == _http.PROBE_CONNECTIONS
-    monkeypatch.setattr(timing, "SPEED_TEST_IDLE_S", 0.3)
-    monkeypatch.setattr(timing, "SPEED_TEST_PROBE_INTERVAL_S", 0.001)
-    pending = iter(readings)
-
-    async def scripted(_session: aiohttp.ClientSession, _server: _http.HttpServer) -> float:
-        reading = next(pending, "done")
-        if reading in ("done", STALL):
-            await asyncio.Event().wait()  # still out when the window ends
-        if reading is None:
-            raise aiohttp.ClientError("probe failed")
-        assert isinstance(reading, float)
-        return reading
-
-    monkeypatch.setattr(_http, "probe", scripted)
-    async with _http._ProbeThread() as probes:
-        assert await _http._idle_latency(probes, None) == expected  # type: ignore[arg-type]
-    assert next(pending, "done") == "done"  # every reading in the window was taken
+    assert result.upload_ended_by == "time"  # the server, not the data limit, ended it
+    assert result.upload_mbps == UPLOAD_REPORTED * 8 / 1e6
+    assert result.uploaded_mb < 1000
 
 
 async def test_limit_inside_warmup_measures_the_whole_run(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A limit reached during the warm-up: throughput over the time actually loaded, latency the mean of every probe."""
+    """A limit reached during the warm-up: throughput over the time actually loaded, the whole window marked."""
     monkeypatch.setattr(timing, "SPEED_TEST_WARMUP_S", 1.0)
-    monkeypatch.setattr(timing, "SPEED_TEST_PROBE_INTERVAL_S", 0.001)
-    pending = [10.0, 10.0, 40.0]  # mean 20, median 10
-    probed = threading.Event()  # set on the probe thread
-
-    async def scripted(_session: aiohttp.ClientSession, _server: _http.HttpServer) -> float:
-        if not pending:
-            probed.set()
-            await asyncio.Event().wait()
-        return pending.pop(0)
 
     async def burst(_session: aiohttp.ClientSession, _server: _http.HttpServer, _index: int, counter: Any) -> None:
-        while not probed.is_set():  # every probe answered, then the limit is reached well inside the 1 s warm-up
-            await asyncio.sleep(0.001)
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(0.05)  # the limit is reached well inside the 1 s warm-up
         while not counter.full:
             counter.add(_http.READ_CHUNK)
 
-    monkeypatch.setattr(_http, "probe", scripted)
-    counter = _http._Counter(1_000_000, Transfer(), "downloaded")
-    async with _http._ProbeThread() as probes:
-        direction = await _http._direction(None, probes, None, burst, counter)  # type: ignore[arg-type]
-    assert (direction.ended_by, direction.latency_ms) == ("data_limit", 20.0)
+    counter, load = _http._Counter(1_000_000, Transfer(), "downloaded"), LoadWindows()
+    direction = await _http._direction(None, None, burst, counter, load, "download")  # type: ignore[arg-type]
+    assert direction.ended_by == "data_limit"
     assert direction.seconds < 0.5
     assert direction.mbps == pytest.approx(counter.total * 8 / 1e6 / direction.seconds, rel=0.1)
-
-
-@pytest.mark.parametrize("header,expected", SERVER_TIMING_CASES)
-def test_cloudflare_server_time(header: str, expected: float) -> None:
-    """Server time is read as Cloudflare's own client reads it."""
-
-    class Resp:
-        headers = {"server-timing": header} if header else {}
-
-    assert cloudflare.server_time_ms(Resp()) == expected  # type: ignore[arg-type]  # rationale: only .headers is read
+    start, end = load.windows["download"]
+    assert end - start == pytest.approx(direction.seconds, abs=0.01)
 
 
 # ┌──────────────┬────────────────────────────────────────────┬──────────────────────────────────┐
 # │ backend      │ fault                                      │ message mentions                 │
 # ├──────────────┼────────────────────────────────────────────┼──────────────────────────────────┤
 # │ mlab         │ Locate answers 204                         │ daily limit                      │
-# │ librespeed   │ every server's probe fails                 │ no LibreSpeed server answered    │
+# │ librespeed   │ every server's ranking request fails       │ no LibreSpeed server answered    │
 # │ cloudflare   │ download endpoint fails                    │ ended early / 500                │
 # └──────────────┴────────────────────────────────────────────┴──────────────────────────────────┘
 def _locate_204(f: Fake) -> None:
@@ -482,7 +364,7 @@ async def test_faults_raise_speed_test_error(
     """A provider fault never yields numbers: it raises SpeedTestError with the reason."""
     fault(fake)
     with pytest.raises((SpeedTestError, aiohttp.ClientResponseError)) as err:  # 500 surfaces as ClientResponseError
-        await BACKENDS[name](fake.base).run(session, LIMIT, Transfer())
+        await BACKENDS[name](fake.base).run(session, LIMIT, Transfer(), LoadWindows())
     assert message in str(err.value)
 
 
@@ -494,7 +376,7 @@ async def test_run_speed_test_wraps_errors_and_timeouts(monkeypatch: pytest.Monk
         name = "cloudflare"
 
         async def run(
-            self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer, probe_ssl: ssl.SSLContext | None
+            self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer, load: LoadWindows
         ) -> SpeedTestResult:
             seen.append(limit)
             raise aiohttp.ClientConnectionError("refused")
@@ -503,7 +385,7 @@ async def test_run_speed_test_wraps_errors_and_timeouts(monkeypatch: pytest.Monk
         name = "cloudflare"
 
         async def run(
-            self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer, probe_ssl: ssl.SSLContext | None
+            self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer, load: LoadWindows
         ) -> SpeedTestResult:
             await asyncio.sleep(10)
             raise AssertionError
@@ -539,7 +421,7 @@ async def test_request_timeout_is_not_reported_as_test_timeout(monkeypatch: pyte
         name = "cloudflare"
 
         async def run(
-            self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer, probe_ssl: ssl.SSLContext | None
+            self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer, load: LoadWindows
         ) -> SpeedTestResult:
             raise TimeoutError
 
@@ -577,7 +459,7 @@ async def test_failure_before_connecting_moved_nothing(monkeypatch: pytest.Monke
         name = "cloudflare"
 
         async def run(
-            self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer, probe_ssl: ssl.SSLContext | None
+            self, session: aiohttp.ClientSession, limit: DataLimit, transfer: Transfer, load: LoadWindows
         ) -> SpeedTestResult:
             raise aiohttp.ClientConnectionError("refused")
 
@@ -615,166 +497,3 @@ async def test_malformed_server_data_is_a_speed_test_error(
     monkeypatch.setattr(speed_test_runner, "_backends", lambda: {name: lambda: BACKENDS[name](fake.base)})
     with pytest.raises(SpeedTestError):
         await run_speed_test(name, session, DataLimit.even(8))  # type: ignore[arg-type]
-
-
-class _HeldProbe:
-    """A probe server on its own threads: the first probe after the warm-up waits until told to answer."""
-
-    def __init__(self) -> None:
-        self.received, self.send = threading.Event(), threading.Event()
-        count = itertools.count()
-        held = self
-
-        class Handler(BaseHTTPRequestHandler):
-            protocol_version = "HTTP/1.1"
-
-            def do_GET(self) -> None:
-                if next(count) == _http.PROBE_CONNECTIONS:
-                    held.received.set()
-                    held.send.wait(2)
-                self.send_response(200)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-
-            def log_message(self, *_: Any) -> None:
-                """Keep test output quiet."""
-
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self._server.daemon_threads = True
-        self.url = f"http://127.0.0.1:{self._server.server_address[1]}/probe"
-
-    @contextlib.contextmanager
-    def running(self) -> Iterator[_HeldProbe]:
-        """Serve until the block ends."""
-        thread = threading.Thread(target=self._server.serve_forever)
-        thread.start()
-        try:
-            yield self
-        finally:
-            self.send.set()
-            self._server.shutdown()
-            self._server.server_close()
-            thread.join()
-
-
-async def test_idle_probe_excludes_busy_loop(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A probe reply that arrives while the event loop is busy is timed at its arrival (ADR-019)."""
-    monkeypatch.setattr(timing, "SPEED_TEST_IDLE_S", 0.6)
-    monkeypatch.setattr(timing, "SPEED_TEST_PROBE_INTERVAL_S", 0.1)
-    with _HeldProbe().running() as held:
-        server = _http.HttpServer(
-            name="held", download_url=lambda _: held.url, upload_url=lambda: held.url, probe_url=lambda: held.url
-        )
-        async with _http._ProbeThread() as probes:
-            task = asyncio.create_task(_http._idle_latency(probes, server))
-            while not held.received.is_set():
-                await asyncio.sleep(0.001)
-            held.send.set()
-            time.sleep(BUSY_LOOP_S)  # the loop does other work while the reply arrives
-            idle = await task
-    assert idle is not None and idle < BUSY_LOOP_S * 1000 / 10
-
-
-@dataclass(frozen=True)
-class _Tls:
-    """A private certificate authority: the server's context, and a client context that trusts only it."""
-
-    server: ssl.SSLContext
-    client: ssl.SSLContext
-
-
-def _pem(path: Path, data: bytes) -> str:
-    """Write PEM bytes and return the path, for ssl's file-based loaders."""
-    path.write_bytes(data)
-    return str(path)
-
-
-@pytest.fixture(scope="module")
-def tls(tmp_path_factory: pytest.TempPathFactory) -> _Tls:
-    """A CA and a certificate for 127.0.0.1 it signed; no public CA trusts it."""
-    folder = tmp_path_factory.mktemp("tls")
-    now_ = datetime.datetime.now(datetime.UTC)
-    ca_key, key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
-    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "IHM test CA")])
-    ca = (
-        x509.CertificateBuilder()
-        .subject_name(ca_name)
-        .issuer_name(ca_name)
-        .public_key(ca_key.public_key())
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(now_ - datetime.timedelta(days=1))
-        .not_valid_after(now_ + datetime.timedelta(days=1))
-        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
-        .add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), critical=True)
-        .add_extension(x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), critical=False)
-        .sign(ca_key, hashes.SHA256())
-    )
-    cert = (
-        x509.CertificateBuilder()
-        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")]))
-        .issuer_name(ca_name)
-        .public_key(key.public_key())
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(now_ - datetime.timedelta(days=1))
-        .not_valid_after(now_ + datetime.timedelta(days=1))
-        .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), critical=False)
-        .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)
-        .sign(ca_key, hashes.SHA256())
-    )
-    server = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
-    server.load_cert_chain(
-        _pem(folder / "cert.pem", cert.public_bytes(serialization.Encoding.PEM)),
-        _pem(
-            folder / "key.pem",
-            key.private_bytes(
-                serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
-            ),
-        ),
-    )
-    client = ssl.create_default_context(cafile=_pem(folder / "ca.pem", ca.public_bytes(serialization.Encoding.PEM)))
-    return _Tls(server, client)
-
-
-# The host's session trusts the private CA; the probe session gets... -> the test measures?
-# fmt: off
-PROBE_SSL_CASES = [
-    ("the host's SSL context", True,  True),
-    ("aiohttp's default",      False, False),
-]
-# fmt: on
-
-
-@pytest.mark.parametrize(
-    ("description", "pass_context", "measured"), PROBE_SSL_CASES, ids=[c[0] for c in PROBE_SSL_CASES]
-)
-async def test_probe_session_trusts_what_the_host_trusts(
-    tls: _Tls, description: str, pass_context: bool, measured: bool
-) -> None:
-    """Probes verify the server with the host's SSL context, so a CA the host trusts works for probes too."""
-    provider = Fake()
-    server = TestServer(provider.app(), host="127.0.0.1")
-    await server.start_server(ssl=tls.server)
-    base = str(server.make_url("")).rstrip("/")
-    try:
-        async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=tls.client)) as session:
-            run = CloudflareBackend(base).run(session, LIMIT, Transfer(), tls.client if pass_context else None)
-            if measured:
-                assert (await run).idle_latency_ms is not None
-            else:
-                with pytest.raises(aiohttp.ClientConnectorCertificateError):
-                    await run
-    finally:
-        await server.close()
-
-
-async def test_probe_thread_leaves_no_thread_behind() -> None:
-    """Ending a test stops the probe thread and its loop's executor, waiting for both."""
-    await asyncio.to_thread(lambda: None)  # the host loop's own executor stays, as a host's does
-    before = set(threading.enumerate())
-
-    async def use_the_executor() -> None:  # as aiohttp's resolver does for a host name
-        await asyncio.get_running_loop().run_in_executor(None, time.sleep, 0.01)
-
-    async with _http._ProbeThread() as probes:
-        await probes._call(use_the_executor())
-    assert set(threading.enumerate()) <= before

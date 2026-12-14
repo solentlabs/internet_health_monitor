@@ -46,7 +46,7 @@ ADR-003, measure the latency increase under load and grade it on
 Waveform's scale, R3):
 
 - An active test causes the bloat it measures and costs data, about
-  140 MB on a 100/10 line (.github/README.md § How Much Data Speed Tests Use),
+  140 MB on a 100/10 line (SPEED_TESTING.md § How Much Data Speed Tests Use),
   so IHM runs one at most nightly, overnight. Bloat from household
   traffic comes and goes during the day; only an always-on signal sees
   it.
@@ -257,7 +257,8 @@ lookup of a new name, replying NOERROR or NXDOMAIN (R14; ADR-012).
 
 **Names say what was measured.** An entity's name and card label say
 what was measured and where it was aimed, never an assumed location or
-cause. Hop 1 is "Hop 1 (gateway)": the default route names it. Hop 2 is
+cause. Hop 1 is "Hop 1 (gateway)": the first router a trace finds, else
+the default route's gateway (ADR-021). Hop 2 is
 "Hop 2": who runs that router is not observed. The connection type is
 what the system reports (ADR-022). Ids already in a user's registry
 keep their names; a new install's ids follow these names (ADR-010).
@@ -309,10 +310,12 @@ them.
 differ by OS (gateway, system DNS, ping, trace, host environment); they
 sit behind one `Platform` interface in `core/platforms/`, and
 `get_platform()` picks the module. Linux reads the default route from
-`/proc/net/route` (R32) and pings through Core's own ICMP socket, with
+`/proc/net/route`, the one up with the lowest metric, as Linux uses it
+(R32), and pings through Core's own ICMP socket, with
 the `ping` command as fallback (ADR-023); `ping` is required only when
-no ICMP socket opens. `traceroute` is optional: without it hops 2 and 3 stay
-unknown and everything else is measured. Windows calls the IP Helper API directly (R13), so it
+no ICMP socket opens. `traceroute` is optional: without it hop 1 is the
+default route's gateway, hops 2 and 3 stay unknown and everything else
+is measured. Windows calls the IP Helper API directly (R13), so it
 parses no text and works in any display language, without admin rights.
 Windows reports round-trip times in whole milliseconds (R13); a
 sub-millisecond gateway reads 0 or 1 ms there. Any other OS raises
@@ -400,9 +403,13 @@ the interval and users do not get a field for it, in setup or options
 
 - Every interval, timeout and limit lives in Core's `timing.py`; the HA
   coordinator, the forms and the CLI read from it. No host defines its own.
-- A regular poll's worst case (`steady_poll_bound_s`) must stay under
-  `POLL_INTERVAL_S` at the maximum ping count; a test enforces it. The CLI
-  refuses an `--interval` shorter than that bound for the chosen ping count.
+- The worst case of a poll without a trace (`steady_poll_bound_s`) must
+  stay under `POLL_INTERVAL_S` at the maximum ping count; a test enforces
+  it. A poll that traces adds the trace and, after a hop change, hostname
+  and owner lookups, so at a high ping count in an outage it can run
+  longer; HA starts the next poll after it ends, so polls never overlap.
+  The CLI refuses an `--interval` shorter than the bound for the chosen
+  ping count.
 - Passive bufferbloat (ADR-001) reads the 60 s poll. Whether that catches
   short bloat spikes is ADR-001's verification item 2. The field check
   (ADR-001 § Field check) found no bloat to catch on its line, so the
@@ -545,8 +552,9 @@ constant faster probe costs traffic all the time.
 - A first poll that fails shows unknown until confirmed.
 - **Nothing checks during a speed test.** A quick check due during a
   test waits for it to end, as the poll does, so the test's own load
-  never turns a sensor off. Only the bufferbloat component measures
-  during a test (ADR-017).
+  never turns a sensor off. A test starts its load only after a poll or
+  quick check already running finishes. Only the bufferbloat component
+  measures during a test (ADR-017).
 
 Core holds the logic (`reachability.py`) and the checks
 (`NetworkDiagnostics.check_gateway`, `check_internet`, `check_dns`); the
@@ -583,9 +591,10 @@ keep a sensor's state out of state history, which only the user's
   `recorder: exclude` for users who want no state history either.
 - **Measurement sensors carry one only by user choice.** A *Long-term
   statistics* option, off by default, sets `state_class: measurement` on
-  hop latency, jitter and packet loss, DNS latency and the speed test
-  readings. The bufferbloat grade, a letter, has none: HA keeps no
-  statistics for text states. A before-and-after trend over months (UC-6) needs it; the
+  hop and internet latency, jitter and packet loss, DNS latency and the
+  speed test readings. The bufferbloat grade, a letter, has none: HA
+  keeps no statistics for text states. A before-and-after trend over
+  months (UC-6) needs it; the
   10 days of state history serves the rest, and the card's graphs (at
   most 168 hours) never need it.
 
@@ -624,7 +633,8 @@ asks for it (ADR-011's constraint). Until then:
 - **Where IPv6 would be added**, each IPv4-only today:
   1. Gateway: `/proc/net/route` lists IPv4 routes (`platforms/linux.py`,
      R32); IPv6 routes are in `/proc/net/ipv6_route`.
-  2. Windows probes: `IcmpSendEcho` takes an IPv4 address
+  2. Pings: Core's Linux ICMP socket is `AF_INET` (`platforms/linux.py`),
+     and Windows' `IcmpSendEcho` takes an IPv4 address
      (`platforms/_iphlpapi.py`, R13).
   3. Default trace target: `DEFAULT_TRACE_TARGET` is an IPv4 address.
   4. Hop ownership: `origin_query_name()` looks up IPv4 only
@@ -665,7 +675,7 @@ work, and on auto it may time a resolver at home (ARCHITECTURE.md
   only "by the means described in the documentation"; Quad9's and
   OpenDNS's current terms could not be found
   ([REFERENCES.md § R27](REFERENCES.md#r27-public-resolver-terms)). It
-  also matches IHM's DNS fallback and default speed test service.
+  is also IHM's DNS fallback and one of its speed test services.
 - **A public IPv4 address only**, so it is past the ISP and on the
   measured path (ADR-014).
 - **The traceroute aims at it.** Trace target: the reference when set,
@@ -694,8 +704,8 @@ loss, itself a reading. Switches for them beside the internet
 reference's Off (ADR-015) would suggest that turning "monitoring" off
 stops contact with Cloudflare, which it would not.
 
-**Decision:** No switch for them. The gateway, hops 1 to 3 and DNS are
-measured on every install. The internet reference's Off is the only
+**Decision:** No switch for them. The gateway, the hops a trace finds
+and DNS are measured on every install. The internet reference's Off is the only
 probe switch, for the one reason with weight: not contacting an outside
 provider. Hop ownership and speed tests keep their own opt-in options
 (ADR-006). Option keys IHM does not define are ignored.
@@ -723,11 +733,13 @@ speed test, whatever the backend (SPEED_TEST_BACKENDS.md § How IHM
 Measures):
 
 - **Phases.** 8 s idle before any load, then each direction's load
-  (10 s, ADR-003). Loaded readings leave out each direction's first
-  4 s, timed from the start of load (Waveform: from the first byte), as
-  throughput does. A data limit reached inside the warm-up measures the
-  whole run.
-- **Probes.** One ICMP echo every 0.1 s to each of hops 1 to 3 and the
+  (10 s, ADR-003; an M-Lab download up to 13 s, R9). Loaded readings
+  leave out each direction's first 4 s, timed from the start of load
+  (Waveform: from the first byte), as the HTTP backends' throughput
+  does; NDT7's throughput is M-Lab's own method (SPEED_TEST_BACKENDS.md
+  § How IHM Measures). A data limit reached inside the warm-up measures
+  the whole run.
+- **Probes.** One ICMP echo every 0.1 s to each known hop (1 to 3) and the
   internet reference (ADR-015), timed off the event loop (ADR-019,
   ADR-023). A reply still out at a phase's end is not counted.
 - **Readings.** The mean per target and phase. The internet
@@ -740,8 +752,8 @@ Measures):
   increases on Waveform's scale (R3). The reference is a host past the
   ISP whose job is to answer, the final hop R29 says to weigh; a router
   answering pings to itself can show latency of its own (R29). With the
-  reference Off there is no speed test latency and no grade; throughput
-  is still reported.
+  reference Off there is no internet latency and no grade; throughput
+  and hop latency are still reported.
 - **Nothing else measures during a test.** The poll and quick checks
   wait for it to end (ADR-012), so no other reading carries the test's
   load.
@@ -835,20 +847,29 @@ grade built on it.
 - **One timed exchange** sends every probe Core times: DNS queries
   over UDP, the owner lookup's TXT queries (ADR-006) and pings over
   ICMP (ADR-023). It runs on a worker thread (`asyncio.to_thread`) with
-  a blocking socket.
+  a blocking socket, and waits with `poll()`, which takes any
+  descriptor; `select()` refuses one past 1024, as a busy HA process
+  can hold.
 - **Kernel stamps on Linux.** The kernel stamps the reply as it arrives
   and the request as the driver sends it, else as it enters the send
   queue (`SO_TIMESTAMPING_NEW`, R37). Where a stamp is missing, or on
   Windows, the thread reads the clock right before it sends and right
-  after the reply arrives. Diagnostics count the readings timed each
-  way.
-- **During a speed test** each target's probes run on one thread for
-  the length of the test; when the test ends the thread is joined, so
-  none outlives it.
+  after the reply arrives. The stamps are system time, which can step
+  (R37), so a stamp difference below 0 or past the wait uses the
+  thread's clock. Diagnostics count the poll's and quick
+  checks' readings timed each way; a speed test's echoes are not
+  counted.
+- **During a speed test** one thread starts an echo to each target
+  every 0.1 s, and each echo is timed on a worker thread of its own, so
+  a slow reply never delays the next (ADR-017). When the test ends all
+  are joined, so none outlives it.
 
 **Trade-offs:** One extra thread per DNS query or ping, held until the
-reply or the timeout, and one per target during a speed test. A thread
-reading Python's clock waits for the interpreter lock: in a bench,
+reply or the timeout. During a speed test that is about one per target
+for each 0.1 s a reply takes, up to 21 per target that never answers,
+and up to 51 where the `ping` command answers, which can block for its
+process grace past the timeout (ADR-023).
+A thread reading Python's clock waits for the interpreter lock: in a bench,
 pure-Python work elsewhere in the process added 11 to 57 ms on average,
 while moving data on the loop added nothing (R37). Kernel stamps
 removed that delay; they need driver support for the send stamp (R37).
@@ -899,19 +920,27 @@ Discussed in [Ideas #28](https://github.com/solentlabs/internet_health_monitor/d
 
 **Status:** Open
 
-**Context:** Hops 2 and 3 are the routers an hourly trace finds at those
-positions (`PATH_RECHECK_S`). If a hop kept its place for as long as it
-answered pings, then after the ISP reroutes, a router off the path would
-stay measured as hop 2.
+**Context:** Hops 1 to 3 are the routers a trace finds at those
+positions, every 10 minutes while any is missing (`TRACE_RETRY_S`) and
+hourly once all are known (`PATH_RECHECK_S`). If a hop kept its place
+for as long as it answered pings, then after the ISP reroutes, a router
+off the path would stay measured as hop 2. Behind policy routing, such
+as a VPN that leaves the main table's default route alone, the first
+router on the path is not the default route's gateway.
 
-**Decision:** Each hourly trace sets hops 2 and 3 to the routers that
-answered at those positions. A position with no answer, or a trace that
-fails, keeps its router.
+**Decision:** Each trace sets every position to the router that answered
+there. A position with no answer, or a trace that fails, keeps its
+router. With no trace answer at position 1, hop 1 is the default route's
+gateway. Gateway reachable pings the default route's gateway, else the
+trace's first hop. Traces run whether or not a gateway is detected.
 
 **Consequences:** Sensors are by position (unique id
 `<entry>_hop_2_latency`), so nothing migrates. After a reroute a hop's
-history steps to the new router; the CHANGELOG's Changed section says
-so.
+history steps to the new router. Where an ISP runs parallel routers at
+a position, traces can name a different one each time (R40), so that
+hop's address and history can step between them. No report of this at hops 2 and 3 is
+known; one is the use case to revisit this decision. The sensor's
+`hop_ip` history shows which router each reading came from.
 
 **Constraint:** A hop's target changes only from a trace's answer at
 that position.
@@ -944,7 +973,9 @@ Checked in this order, the first match wins:
   or a phone tethered over USB, reads Ethernet too. The README says so.
 - **Unknown:** anything else.
 
-A container on the host's network sees the host's interfaces (R33).
+The sensor's states are `wifi`, `bridge`, `virtual`, `ethernet` and
+`unknown`. A container on the host's network sees the host's interfaces
+(R33).
 Links to other devices, such as `device` and `phy80211`, are never
 read (R33).
 

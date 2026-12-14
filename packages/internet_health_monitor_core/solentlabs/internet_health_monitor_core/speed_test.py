@@ -1,21 +1,21 @@
 """Speed tests: one interface and one result that every backend shares (ADR-003).
 
-Each backend lives in `backends/` and implements `SpeedTestBackend`; hosts run
-one through `speed_test_runner.run_speed_test`, which alone knows the backends,
-so this module imports none of them.
+Each backend lives in `backends/` and implements `SpeedTestBackend`: it only
+loads the line and reports throughput. Hosts run one through
+`speed_test_runner.run_speed_test`, which alone knows the backends, so this
+module imports none of them. Latency is `bufferbloat.py`'s (ADR-017).
 """
 
 from __future__ import annotations
 
-import ssl
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any, Literal, Protocol
 
 import aiohttp
 
-from .bufferbloat import Grade, grade
+from .bufferbloat import Grade, LoadWindows, grade
 
 BackendName = Literal["cloudflare", "mlab", "librespeed"]
 # What stopped a direction: its time window (or, for M-Lab's download, the server), or its data limit.
@@ -35,14 +35,15 @@ USER_AGENT = f"{CLIENT_NAME}/{CLIENT_VERSION} (+https://github.com/solentlabs/in
 class SpeedTestError(Exception):
     """A speed test could not produce a result; the message says why.
 
-    It still reports the data it moved before failing, which counts against a data cap.
+    It still reports the data it moved and the pings it sent before failing, which count in usage totals.
     """
 
-    def __init__(self, message: str, downloaded_mb: float = 0.0, uploaded_mb: float = 0.0) -> None:
-        """Record the reason and the MB received and sent before the failure."""
+    def __init__(self, message: str, downloaded_mb: float = 0.0, uploaded_mb: float = 0.0, pings_sent: int = 0) -> None:
+        """Record the reason, the MB received and sent, and the pings sent before the failure."""
         super().__init__(message)
         self.downloaded_mb = downloaded_mb
         self.uploaded_mb = uploaded_mb
+        self.pings_sent = pings_sent
 
 
 @dataclass
@@ -77,7 +78,10 @@ class DataLimit:
 
 @dataclass(frozen=True)
 class SpeedTestResult:
-    """One completed test. Latencies are means in ms (NDT7 idle: the minimum); None where the backend has no reading."""
+    """One completed test. Latencies are IHM's own: means in ms of pings to the internet reference (ADR-017).
+
+    None where there is no reading: the reference Off, or no reply in the phase.
+    """
 
     backend: BackendName
     server: str
@@ -95,6 +99,10 @@ class SpeedTestResult:
     upload_ended_by: EndedBy | None = None
     download_s: float | None = None
     upload_s: float | None = None
+    # Each hop's mean while loaded, hops 1 to 3 (None: no reading); empty when nothing was pinged.
+    hop_download_latency_ms: list[float | None] = field(default_factory=list)
+    hop_upload_latency_ms: list[float | None] = field(default_factory=list)
+    pings_sent: int = 0  # every echo the test's latency readings sent, answered or not
 
     @property
     def download_latency_increase_ms(self) -> float | None:
@@ -135,7 +143,7 @@ def _increase(loaded_ms: float | None, idle_ms: float | None) -> float | None:
 
 
 class SpeedTestBackend(Protocol):
-    """One provider. `run` measures both directions or raises SpeedTestError."""
+    """One provider. `run` loads both directions and reports throughput, or raises SpeedTestError."""
 
     @property
     def name(self) -> BackendName:
@@ -147,12 +155,12 @@ class SpeedTestBackend(Protocol):
         session: aiohttp.ClientSession,
         limit: DataLimit,
         transfer: Transfer,
-        probe_ssl: ssl.SSLContext | None = None,
+        load: LoadWindows,
     ) -> SpeedTestResult:
         """Run one test; each direction stops at its *limit*; add every byte moved to *transfer* as it moves.
 
-        Latency probes run on their own session (ADR-019), which verifies servers with *probe_ssl*: the host's
-        session's SSL context, or None for aiohttp's default.
+        Each direction's load runs inside `load.loading(direction)`, so latency is read against it (ADR-017).
+        The result's latencies are None: `bufferbloat.py` fills them.
         """
         ...
 

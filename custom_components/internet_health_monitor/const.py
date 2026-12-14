@@ -23,7 +23,7 @@ VERSION = "0.3.1"  # must equal manifest.json "version" (tests/components/test_c
 
 # Option keys
 CONF_LONG_TERM_STATISTICS = "long_term_statistics"  # state_class on measurement sensors (ADR-013)
-CONF_USAGE_TOTALS = "usage_totals"  # the six usage total sensors (.github/README.md § Usage Totals)
+CONF_USAGE_TOTALS = "usage_totals"  # the six usage total sensors (docs/DATA_AND_USAGE.md § Usage Totals)
 CONF_DNS_SERVER = "dns_server"
 # Form-only boxes: an address typed here replaces the list's choice and is stored in its place.
 CONF_DNS_SERVER_CUSTOM = "dns_server_custom"
