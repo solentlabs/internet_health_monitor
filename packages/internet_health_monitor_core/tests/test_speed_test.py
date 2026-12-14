@@ -73,6 +73,8 @@ class Fake:
         self.locate_status = 200
         self.slow = False  # load moves one block per SLOW_BLOCK_S each way: a line slower than the limit
         self.ndt_close_after: int | None = None  # bytes after which the M-Lab upload closes, as ndt-server at 10 s
+        self.ndt_download_rounds = 3  # rounds of 10 blocks the M-Lab download sends; 0 sends none
+        self.ndt_upload_reports = True  # the M-Lab upload reports what it received (AppInfo)
         self.base = ""
 
     @web.middleware
@@ -152,11 +154,12 @@ class Fake:
         ws = web.WebSocketResponse(protocols=(PROTOCOL,))
         await ws.prepare(request)
         assert ws.ws_protocol == PROTOCOL
-        for _ in range(3):
+        for _ in range(self.ndt_download_rounds):
             for _ in range(10):
                 await ws.send_bytes(BLOCK)
             await ws.send_str(json.dumps({"AppInfo": {"NumBytes": 1, "ElapsedTime": 1}}))
-        await ws.send_str("not json")
+        if self.ndt_download_rounds:
+            await ws.send_str("not json")
         await ws.close()
         return ws
 
@@ -169,7 +172,8 @@ class Fake:
         async for msg in ws:
             if msg.type is aiohttp.WSMsgType.BINARY:
                 received += len(msg.data)
-                await ws.send_str(json.dumps({"AppInfo": {"NumBytes": UPLOAD_REPORTED, "ElapsedTime": 1_000_000}}))
+                if self.ndt_upload_reports:
+                    await ws.send_str(json.dumps({"AppInfo": {"NumBytes": UPLOAD_REPORTED, "ElapsedTime": 1_000_000}}))
                 if self.ndt_close_after is not None and received >= self.ndt_close_after:
                     await ws.close()  # the server ends its upload measurement, as ndt-server does (R9)
                     break
@@ -309,6 +313,32 @@ async def test_ndt7_server_ends_the_upload(fake: Fake, session: aiohttp.ClientSe
     assert result.upload_ended_by == "time"  # the server, not the data limit, ended it
     assert result.upload_mbps == UPLOAD_REPORTED * 8 / 1e6
     assert result.uploaded_mb < 1000
+
+
+async def test_ndt7_data_limit_ends_the_download(fake: Fake, session: aiohttp.ClientSession) -> None:
+    """The download stops at its data limit, before the server ends it."""
+    result = await Ndt7Backend(f"{fake.base}/locate", require_tls=False).run(
+        session, DataLimit(1, 4), Transfer(), LoadWindows()
+    )
+    assert result.download_ended_by == "data_limit"  # 1 MB, short of the server's 2 MB
+    assert result.downloaded_mb == pytest.approx(1.0, abs=0.1)  # give or take one block
+
+
+async def test_ndt7_upload_without_server_counts(fake: Fake, session: aiohttp.ClientSession) -> None:
+    """A server that reports nothing: upload throughput is what left the client over the time it took."""
+    fake.ndt_upload_reports = False
+    result = await Ndt7Backend(f"{fake.base}/locate", require_tls=False).run(
+        session, DataLimit(4, 4), Transfer(), LoadWindows()
+    )
+    assert result.upload_mbps > 0
+    assert result.upload_mbps != UPLOAD_REPORTED * 8 / 1e6
+
+
+async def test_ndt7_download_with_no_data_fails(fake: Fake, session: aiohttp.ClientSession) -> None:
+    """A server that sends nothing fails the test instead of reporting 0."""
+    fake.ndt_download_rounds = 0
+    with pytest.raises(SpeedTestError, match="sent no data"):
+        await Ndt7Backend(f"{fake.base}/locate", require_tls=False).run(session, LIMIT, Transfer(), LoadWindows())
 
 
 async def test_limit_inside_warmup_measures_the_whole_run(monkeypatch: pytest.MonkeyPatch) -> None:

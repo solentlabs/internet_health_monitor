@@ -6,6 +6,7 @@ Exchanges go to an in-process UDP echo server on loopback; no real network.
 from __future__ import annotations
 
 import os
+import select
 import socket
 import struct
 import sys
@@ -155,8 +156,15 @@ def _run(client: socket.socket, server: _EchoServer, stamped: bool, timeout_s: f
         server.close()
 
 
-def test_clock_timing(client: socket.socket) -> None:
+# How the exchange waits for a reply -> both find it: poll() on POSIX, select() where there is no poll (Windows).
+WAIT_CASES = ["poll", "select"]
+
+
+@pytest.mark.parametrize("wait", WAIT_CASES)
+def test_clock_timing(client: socket.socket, monkeypatch: pytest.MonkeyPatch, wait: str) -> None:
     """Without stamps the thread's clock times the reply."""
+    if wait == "select":
+        monkeypatch.delattr(select, "poll", raising=False)
     reply = _run(client, _EchoServer(), stamped=False)
     assert reply is not None
     assert (reply.data, reply.timing) == (b"probe", "clock")

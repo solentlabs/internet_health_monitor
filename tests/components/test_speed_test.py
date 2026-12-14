@@ -914,6 +914,22 @@ async def test_waiting_for_a_test_counts_from_its_start(
     speed_test.assert_called_once()
 
 
+async def test_poll_measures_after_a_test_overruns(
+    hass: HomeAssistant, setup_entry: SetupEntry, speed_test: AsyncMock, poll: AsyncMock
+) -> None:
+    """A test still running past its timeout stops holding polls: the poll measures anyway."""
+    entry = await setup_entry(**CLOUDFLARE)
+    release = await _hold(speed_test)
+    press = hass.async_create_task(_press(hass, entry))
+    await _started(speed_test)
+    before = poll.await_count
+    with patch("custom_components.internet_health_monitor.coordinator.SPEED_TEST_TIMEOUT_S", 0.01):
+        await entry.runtime_data.coordinator.async_refresh()
+    assert poll.await_count == before + 1  # it did not wait for the test to end
+    release.set()
+    await press
+
+
 async def test_updating_a_speed_test_entity_runs_no_test(
     hass: HomeAssistant, setup_entry: SetupEntry, speed_test: AsyncMock
 ) -> None:
