@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import asdict, replace
 
 import aiohttp
 
@@ -51,7 +52,8 @@ async def run_speed_test(
     limit = asyncio.timeout(SPEED_TEST_TIMEOUT_S)
     try:
         async with limit:
-            return await bloat.measure(lambda: runner.run(session, data_limit, transfer, bloat.load))
+            result, readings = await bloat.measure(lambda: runner.run(session, data_limit, transfer, bloat.load))
+        return replace(result, **asdict(readings)) if readings else result
     except SpeedTestError as err:
         message = str(err)
         cause: BaseException = err

@@ -17,14 +17,11 @@ import threading
 import time
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Literal
+from dataclasses import dataclass
+from typing import Literal
 
 from . import timing
 from .platforms.base import Ping
-
-if TYPE_CHECKING:
-    from .speed_test import SpeedTestResult
 
 Direction = Literal["download", "upload"]
 # A blocking echo, as a platform sends one: (address, timeout s) -> the reply
@@ -160,6 +157,18 @@ class Probes:
                 self.samples[address].append(Sample(sent, time.perf_counter(), ping.ms))
 
 
+@dataclass(frozen=True)
+class Readings:
+    """Latency around one test: the reference's idle and loaded means, each hop's loaded means, the echoes sent."""
+
+    idle_latency_ms: float | None
+    download_latency_ms: float | None
+    upload_latency_ms: float | None
+    hop_download_latency_ms: list[float | None]
+    hop_upload_latency_ms: list[float | None]
+    pings_sent: int
+
+
 class Bufferbloat:
     """Latency around one speed test: idle, then each direction the backend loads (ADR-017)."""
 
@@ -175,10 +184,10 @@ class Bufferbloat:
         """Echoes started so far, answered or not."""
         return self._probes.sent if self._probes else 0
 
-    async def measure(self, test: Callable[[], Awaitable[SpeedTestResult]]) -> SpeedTestResult:
-        """Probe 8 s idle, run *test* (which marks its load in self.load), and add the readings to its result."""
+    async def measure[T](self, test: Callable[[], Awaitable[T]]) -> tuple[T, Readings | None]:
+        """Probe 8 s idle, run *test* (which marks its load in self.load); its result and the readings, if any."""
         if self._probes is None or self._targets is None:
-            return await test()
+            return await test(), None
         async with self._probes:
             start = time.perf_counter()
             await asyncio.sleep(timing.SPEED_TEST_IDLE_S)
@@ -191,8 +200,7 @@ class Bufferbloat:
             return loaded_mean(samples[address], window) if address and window else None
 
         hops = self._targets.hops
-        return replace(
-            result,
+        return result, Readings(
             idle_latency_ms=phase_mean(samples[reference], *idle) if reference else None,
             download_latency_ms=loaded(reference, "download"),
             upload_latency_ms=loaded(reference, "upload"),
