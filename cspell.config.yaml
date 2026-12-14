@@ -55,12 +55,47 @@ words:
   - reauthentication
   - websession
 
+  # NixOS (README § NixOS, REFERENCES.md R31)
+  - capset
+  - findutils
+  - nixos
+  - nixpkgs
+  - pkgs
+  - pname
+  - setuid
+  - unixtools
+  - nmap
+
+  # Linux kernel interfaces (REFERENCES.md R32, R33)
+  - arphrd
+  - iface
+  - irtt
+  - sysfs
+  - uapi
+  - eacces
+  - eperm
+  - devpath
+  - devtype # udev DEVTYPE (R33)
+  - netdev
+  - networkctl
+  - uevent
+  - wiphy
+  - errqueue # MSG_ERRQUEUE (R37)
+  - recvmsg
+  - sched # SOF_TIMESTAMPING_TX_SCHED (R37)
+  - selftests
+  - txtimestamp # kernel test program name (R37)
+  - timestamping # SO_TIMESTAMPING (R37)
+
   # Network and DNS
   - aiohttp
   - traceroutes
   - Gbit
   - kbps # kilobits per second
   - urandom
+  - fastly # CDN in Waveform's latency hostnames (R3)
+  - flyio # constant in Waveform's code (R3)
+  - unspec # AF_UNSPEC (R36)
   - pihole # a hostname in a test: names are refused as DNS servers
   - ancount
   - arin

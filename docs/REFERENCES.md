@@ -57,6 +57,7 @@ follows Waveform's idle phase, warm-up length, probe spacing, mean and
 | An increase of 0 or less shows as "+0": the result formatter is ``be=e=>{...let t=Math.round(e);return t>0?`+${t}`:`+0`}``, applied to each loaded latency minus `unloaded_latency`. | [V] read 2026-11-29, same `entry_v2-CNNFEkiB.js` capture |
 | Idle phase: `PING_INTERVAL:100` (ms) and `LATENCY_MEASUREMENT_DURATION:8` (s) in the test's constants. | [V] read 2026-11-29, same capture |
 | Probe scheduling: `measure_latencies` starts a measurement, then `await Oe.sleep(this.interval)` without awaiting it, rotating its connection index (`t%=k.NUM_LATENCY_STREAMS-1,t+=1`); a result arriving after the phase is cancelled is ignored ("ignoring this measurement cuz cancelled"). Before measuring, `warmup_all_*` opens `NUM_LATENCY_STREAMS:6` connections in parallel. | [V] read 2026-11-29, same capture |
+| Latency hosts are not the load's: the load goes to `https://speed.cloudflare.com` and `https://ping-cf-${e}.waveform.com` (`NUM_STREAMS:{CF_SPEEDTEST:6,CF_WORKERS:6,FLYIO:0}`); latency goes to `https://waveform-speedtest-${e}.global.ssl.fastly.net` or `https://latency-c${e}.waveform.com`, whichever answers faster before the test (`select_between_fastly_and_cloudflare`). | [V] read 2026-12-12, same `entry_v2-CNNFEkiB.js` capture |
 | Loaded phase: bytes pass a time filter that opens `IGNORE_FIRST_N_SECONDS:4` after the first byte; the first throughput reading after it starts latency probes at `PING_INTERVAL`, and the load runs `DOWNLOAD_DURATION:20` / `UPLOAD_DURATION:20` s more, over `BANDWIDTH_NUM_STREAMS:12` streams. | [V] read 2026-11-29, same capture |
 
 **License:** proprietary site. **Cite only**, as a fact, with link.
@@ -130,6 +131,10 @@ sampled every 5 ms over UDP [V]. Useful for a manual LAN vs WAN check
 
 - Recommends web tests (Waveform, Cloudflare, LibreQoS), a "ping during
   a speed test" quick test, and Flent RRUL as the best test [V].
+- Quick test, read 2026-12-12 [V]: "start a ping to google.com", start a
+  speed test, and "If the times jump up when uploading or downloading,
+  then your router is probably bloated." The pinged host is not the
+  speed test's.
 - Rule of thumb: "above 50 msec, or a grade lower than 'B'" is a
   problem [V].
 - RRUL spec (<https://www.bufferbloat.net/projects/bloat/wiki/RRUL_Spec/>):
@@ -216,6 +221,14 @@ publishes a permission basis for automated third-party clients.
   close" after thirteen; `MinRTT` and `RTT` are "measured in
   microseconds"; `AppInfo.NumBytes` counts application bytes; Locate
   `204` is "the no-capacity signal".
+- Who ends a test, read 2026-12-11 [V]: the protocol's design is that
+  "clients should be maximally simple, and that all complexity should
+  implemented on the server side", and the server "should be able to
+  determine if the performance has stabilized in less than ten seconds"
+  (`spec/ndt7-protocol.md`). The server's upload measures for
+  `DefaultRuntime = 10 * time.Second`, then starts closing the
+  connection, with a write deadline of `MaxRuntime = 15 * time.Second`
+  (`ndt7/spec/spec.go`, `ndt7/upload/sender/sender.go`).
 - AUP (<https://www.measurementlab.net/aup/>), read with curl 2026-11-19
   [V*]: "Interactive users must not run more than 40 tests per day.
   Automated software or hardware clients should not run more than 4
@@ -653,6 +666,248 @@ ARCHITECTURE_DECISIONS.md § ADR-018).
   `computeHelper` but no `localizeValue`, the hook a select's choices
   are translated through.
 
+## R31. Home Assistant on NixOS
+
+nixpkgs module `nixos/modules/services/home-automation/home-assistant.nix`
+on the `nixos-26.11` branch
+(<https://github.com/NixOS/nixpkgs/blob/nixos-26.11/nixos/modules/services/home-automation/home-assistant.nix>),
+read 2026-12-10 for README.md § NixOS [V]:
+
+- The service `path` adds `unixtools.ping` only when the `ping` or
+  `wake_on_lan` component is used, and the system call filter allows
+  `capset` and `setuid` for the same components
+  (`componentsUsingPing`). No component adds `iproute2` or
+  `traceroute`.
+- NixOS's default service PATH is coreutils, findutils, grep, sed and
+  systemd (`nixos/modules/system/boot/systemd.nix`, `systemd.defaultPath`).
+- The service runs with `ProcSubset = "all"` and
+  `ProtectProc = "invisible"`.
+- Read 2026-12-11, same file on `nixos-26.11` [V]: the service runs as
+  `User = "hass"`; `CAP_NET_RAW` is in its ambient capabilities only
+  when Bluetooth, `default_config` or `dhcp` (packet capture) or
+  `nmap_tracker` is used.
+- NixOS installs systemd's `sysctl.d/50-default.conf`
+  (`nixos/modules/system/boot/systemd.nix`, `nixos-26.11`), which sets
+  `-net.ipv4.ping_group_range = 0 2147483647`
+  (<https://github.com/systemd/systemd/blob/main/sysctl.d/50-default.conf>),
+  so any user may open an unprivileged ICMP echo socket [V]. Not yet
+  tested on the VM.
+
+Tested 2026-12-10 [V, local test] on a NixOS 26.11 VM (nixpkgs
+4d32be5ef474), Home Assistant Core 2026.11.3, IHM 0.3.1 installed by
+hand:
+
+- Home Assistant logged "Skipping pip installation of required
+  modules", and IHM failed to load: "No module named
+  'solentlabs.internet_health_monitor_core'".
+- With the core package from `extraPackages` and no `ping` component,
+  setup failed: "Required system tools are missing on this host: ip,
+  ping".
+- With the `ping` component and `path = [ pkgs.iproute2 pkgs.traceroute ]`,
+  setup passed and hops 1 to 3, DNS and the internet reference reported.
+  `/proc/net/route`, read as `hass` inside the service's namespace,
+  matched `ip route show default`.
+
+## R32. Linux default route from `/proc/net/route`
+
+Linux kernel `net/ipv4/fib_trie.c`
+(<https://github.com/torvalds/linux/blob/master/net/ipv4/fib_trie.c>),
+read 2026-12-11 [V]: `/proc/net/route` is written by
+`fib_route_seq_show` from the main routing table (`RT_TABLE_MAIN`), with
+the header `Iface Destination Gateway Flags RefCnt Use Metric Mask MTU
+Window IRTT`. Addresses are hexadecimal in the kernel's byte order:
+`01301CAC` on a little-endian host is 172.28.48.1 [V, local test,
+matching `ip route show default`]. The `proc_net(5)` man page does not
+describe the file's columns; the kernel source is the reference.
+
+## R33. Linux network interface type
+
+- Kernel `Documentation/admin-guide/sysfs-rules.rst`
+  (<https://github.com/torvalds/linux/blob/master/Documentation/admin-guide/sysfs-rules.rst>),
+  read 2026-12-12 [V]: attributes are "the files in the device
+  directory or files below subdirectories of the same device
+  directory"; "accessing attributes reached by a symlink pointing to
+  another device, like the "device"-link, is a bug in the application";
+  "Never depend on the "device"-link"; "Accessing
+  `/sys/class/net/eth0/device` is a bug in the application". A
+  device's devpath is its real directory under `/sys/devices`. So the
+  `phy80211` link that cfg80211 creates (`net/wireless/core.c`) is not
+  read.
+- Kernel `net/wireless/core.c`, read 2026-12-12 [V]: `wiphy_type` has
+  `.name = "wlan"` and `SET_NETDEV_DEVTYPE(dev, &wiphy_type)` (lines
+  1576-1577, 1812), so each interface cfg80211 registers has
+  `DEVTYPE=wlan` in its `uevent`. `net/bridge/br_device.c`: `br_type`
+  has `.name = "bridge"` and `SET_NETDEV_DEVTYPE(dev, &br_type)` [V];
+  `docker0` read `DEVTYPE=bridge` [V, local test].
+- Kernel `drivers/base/core.c`, read 2026-12-12 [V]: "If we have no
+  parent, we live in "virtual"" (`virtual_device_parent`, line 3327).
+  `docker0`, a container's veth, Docker Desktop's tap, `dummy0` and
+  `lo` resolved under `/sys/devices/virtual/net/`; WSL's Hyper-V `eth0`
+  resolved under a VMBus device path and reads like hardware [V, local
+  test].
+- systemd `systemd.network(5)`
+  (<https://man7.org/linux/man-pages/man5/systemd.network.5.html>), read
+  2026-12-12 [V]: `Type=` matches the device type "as exposed by
+  networkctl list"; "Valid types are named either from the udev
+  "DEVTYPE" attribute, or "ARPHRD_" macros in linux/if_arp.h", e.g.
+  "ether", "loopback", "wlan", "wwan".
+- systemd `machine-info(5)`, read 2026-12-12 [V]: `CHASSIS=` includes
+  "the special chassis types "vm" and "container" for virtualized
+  systems that lack an immediate physical chassis". Home Assistant
+  reports `chassis` from Supervisor host info only
+  (`homeassistant/helpers/system_info.py`) [V].
+- Kernel `net/core/net-sysfs.c`
+  (<https://github.com/torvalds/linux/blob/master/net/core/net-sysfs.c>),
+  read 2026-12-10 [V]: a `wireless` attribute group is added when
+  `wireless_group_needed()` is true, for a device with `ieee80211_ptr`
+  (cfg80211) or `wireless_handlers` (wireless extensions).
+- Kernel ABI `Documentation/ABI/testing/sysfs-class-net`
+  (<https://github.com/torvalds/linux/blob/master/Documentation/ABI/testing/sysfs-class-net>),
+  read 2026-12-11 [V]: neither `phy80211` nor `wireless` is listed.
+  `type` "Indicates the interface protocol type as a decimal value"
+  (`include/uapi/linux/if_arp.h`: `ARPHRD_ETHER` is 1); a bridge has
+  `bridge/` attributes. Wi-Fi (`net/mac80211/iface.c`) and bridges
+  (`net/bridge/br_device.c`) call `ether_setup`, so they read 1 like
+  wired Ethernet [V]; a container's veth `eth0` read 1 [V, local test].
+- Docker host network
+  (<https://docs.docker.com/engine/network/drivers/host/>): a container
+  on the host network "shares the host's networking namespace" [V]. On
+  a local Docker host [V, local test]: `ls /sys/class/net` in a
+  `--network host` container listed the host's interfaces; in a bridge
+  container only `eth0` and `lo`.
+- `end0` on HA OS on a Raspberry Pi: community reports only
+  (<https://community.home-assistant.io/t/haos-dont-have-eth0/756571>)
+  [U]. No Home Assistant documentation names it.
+
+## R34. icmplib
+
+<https://github.com/ValentinBELYN/icmplib>, version 3.0.4 as installed
+for development, read 2026-12-11 [V]:
+
+- License: LGPL-3.0 (package metadata).
+- Home Assistant's Ping integration requires `icmplib==3.0.4`
+  (`homeassistant/components/ping/manifest.json`, HA 2026.10). Once per
+  run it pings `127.0.0.1` with `count=0`, privileged, then
+  unprivileged on `SocketPermissionError`, and uses the `ping` command
+  if neither opens (`homeassistant/components/ping/__init__.py`,
+  `_can_use_icmp_lib_with_privilege`).
+- `async_ping` reads `time()` after `loop.sock_recv` returns
+  (`icmplib/sockets.py`), so a reply is timed when the event loop gets
+  to it. Times are wall clock (`from time import time`), not monotonic.
+- `traceroute` opens its socket with the default `privileged=True` and
+  has no async form (`icmplib/traceroute.py`). Run as a normal user in a
+  container it raised `SocketPermissionError`; the `traceroute` command
+  (2.1.6, UDP probes) ran as the same user [V, local test].
+- An unprivileged socket on Linux needs the user's group inside
+  `net.ipv4.ping_group_range` (`icmplib/sockets.py` comments). A Docker
+  container showed `0 2147483647` [V, local test]; NixOS sets the same
+  (R31).
+
+## R35. Bufferbloat defined (IETF)
+
+IHM's definition of bufferbloat. No Standards Track RFC defines the
+term; these are the IETF's statements, read at the RFC Editor
+2026-12-11 [V]:
+
+- [RFC 8033](https://www.rfc-editor.org/rfc/rfc8033.html) (PIE,
+  Experimental), Abstract: "Bufferbloat is a phenomenon in which excess
+  buffers in the network cause high latency and latency variation."
+- [RFC 7567](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2)
+  (BCP 197, AQM recommendations), §1.2: queueing "is normal in a
+  packet-switched network and is often necessary to absorb bursts in
+  transmission and perform statistical multiplexing of traffic, but
+  excessive queueing can lead to unwanted delay, reducing the
+  performance of some Internet applications." It does not use the word
+  bufferbloat.
+- [RFC 7928](https://www.rfc-editor.org/rfc/rfc7928.html) (AQM
+  characterization, Informational): "Bufferbloat [BB2011] is the
+  consequence of deploying large, unmanaged buffers on the Internet";
+  it "increases end-to-end delay".
+- [RFC 8034](https://www.rfc-editor.org/rfc/rfc8034.html) (PIE in
+  DOCSIS, Informational): "the impact of buffering and bufferbloat in
+  the cable modem can have a significant effect on user experience."
+
+**License:** IETF Trust Legal Provisions (BCP 78). **Cite only;**
+quote with attribution.
+
+## R36. Home Assistant's web session and IP version
+
+Read 2026-12-12 in the development environment (Home Assistant
+2026.10.4, aiohttp 3.14.5) [V]:
+
+- `async_get_clientsession(hass, verify_ssl=True, family=socket.AF_UNSPEC, ...)`
+  (`homeassistant/helpers/aiohttp_client.py`): the shared session IHM's
+  speed test uses allows IPv4 and IPv6.
+- aiohttp's `TCPConnector` races addresses with
+  `happy_eyeballs_delay: float | None = 0.25` (`aiohttp/connector.py`).
+- speed.cloudflare.com resolves to IPv6 addresses as well as IPv4
+  (`2606:4700:7::da`, `2a06:98c1:58::da`, looked up 2026-12-12).
+- Which version a dual-stack HA host uses for the test is [U].
+
+## R37. Timing off Python's clock
+
+**Linux kernel timestamps.** `Documentation/networking/timestamping.rst`
+(<https://www.kernel.org/doc/html/latest/networking/timestamping.html>),
+read 2026-12-12 [V]: `SOF_TIMESTAMPING_RX_SOFTWARE` stamps "when data
+enters the kernel"; `SOF_TIMESTAMPING_TX_SOFTWARE` stamps "when data
+leaves the kernel", but these "require driver support and may not be
+available for all devices"; transmit stamps come back through
+`recvmsg()` with `MSG_ERRQUEUE`; `SOF_TIMESTAMPING_TX_SCHED` stamps
+"prior to entering the packet scheduler"; "Always use
+SO_TIMESTAMPING_NEW". `ethtool -T` lists "software-transmit" for a
+driver that stamps sends (`net/ethtool/common.c`), and the kernel's
+`tools/testing/selftests/net/txtimestamp.c` tests "software tx
+timestamping" by sending packets [V]. In
+`include/uapi/asm-generic/socket.h`, `SO_TIMESTAMPING_NEW` is 65 and
+`SO_TIMESTAMPING_OLD` 37 [V]. Python's `socket` module defines neither
+(3.14.5) [V, local test].
+
+**iputils `ping`** reads a kernel receive timestamp: it sets
+`SO_TIMESTAMP` and takes the time from the `recvmsg()` control message
+(`ping/ping_common.c`, <https://github.com/iputils/iputils>, read
+2026-12-12) [V].
+
+**Bench,** WSL2, Python 3.14.5, 400 UDP echoes per run to a local echo
+process, 2026-12-11 and 2026-12-12 [V, local test; not a timing rig]:
+
+| Timing taken by | Rest of the process | Mean | p95 |
+| ------ | ------ | ------ | ------ |
+| Worker thread, Python clock | idle | 0.27-0.29 ms | 0.47-0.49 ms |
+| Worker thread, Python clock | event loop downloading, 23 Gbit/s | 0.28-0.31 ms | 0.56-0.72 ms |
+| Worker thread, Python clock | event loop running pure-Python work | 10.9-57 ms | 23-186 ms |
+| Worker thread, kernel receive stamp only | same | 1.6-2.9 ms | 7.8-15 ms |
+| Worker thread, kernel send and receive stamps | same | 0.12-0.13 ms | 0.16-0.22 ms |
+| Separate process, Python clock | same | 0.15-0.16 ms | 0.26-0.29 ms |
+
+The interpreter's switch interval was 0.005 s.
+
+Stamps returned, 2026-12-12 [V, local test]: 20 of 20 DNS queries to
+1.1.1.1 got driver send, scheduler send and receive stamps, over WSL's
+Hyper-V adapter and over a Docker container's virtual Ethernet; an
+unprivileged ICMP socket in a container got 20 of 20 driver send
+stamps to the Docker bridge. Wi-Fi and physical adapters were not
+tested.
+
+## R38. Linux ICMP sockets
+
+- Kernel `Documentation/networking/ip-sysctl.rst`
+  (<https://github.com/torvalds/linux/blob/master/Documentation/networking/ip-sysctl.rst>),
+  read 2026-12-12 [V]: `ping_group_range` "Restrict ICMP_PROTO datagram
+  sockets to users in the group range. The default is "1 0", meaning,
+  that nobody (not even root) may create ping sockets."
+- `raw(7)` (<https://man7.org/linux/man-pages/man7/raw.7.html>), read
+  2026-12-12 [V]: "Only processes with an effective user ID of 0 or the
+  CAP_NET_RAW attribute may do that."
+- Tested 2026-12-12 [V, local test], 20 echoes each to the Docker
+  bridge, with kernel send and receive stamps (R37):
+
+| Where | Unprivileged ICMP socket | Raw socket |
+| ------ | ------ | ------ |
+| Container as root, `ping_group_range` `0 2147483647` | 20/20 | 20/20 |
+| Container as a normal user | 20/20 | refused (EPERM) |
+| Container as root without `CAP_NET_RAW` | 20/20 | refused (EPERM) |
+| WSL as a normal user, `ping_group_range` `1 0` | refused (EACCES) | refused (EPERM) |
+
 ## Open Verification Items
 
 1. Whether ISP routers deprioritize ICMP aimed at themselves, making a
@@ -673,3 +928,16 @@ ARCHITECTURE_DECISIONS.md § ADR-018).
    exact Ookla EULA text (fetch blocked this pass).
 6. Whether camera live view is relayed through the vendor cloud
    (USE_CASES.md § Motivating Case).
+7. Core's ICMP socket against the `ping` command on one Linux host:
+   mean round trip and jitter (ADR-023).
+8. The bufferbloat grade before and after IHM's own probes, on one
+   connection (ADR-017).
+9. A packet capture of one speed test on the HA host: whether HTTP
+   upload counts bytes handed to the kernel, and how long sending
+   continues after a test ends (ADR-017).
+10. `DEVTYPE=wlan` on a real Wi-Fi adapter, and the chassis on HA OS
+    hosts, from the beta (ADR-022, R33).
+11. Unprivileged ICMP for `hass` on the NixOS VM (R31).
+12. Kernel send stamps on real HA hosts, Wi-Fi and physical adapters
+    included: the beta's diagnostics counts of readings timed each way
+    (ADR-019, R37).

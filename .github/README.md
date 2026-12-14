@@ -73,6 +73,40 @@ In HACS on Home Assistant 2026.10, open **Internet Health Monitor**, click
 the **⋮** menu → **Redownload**, turn on **Show beta versions**, pick the
 beta, then **Download**.
 
+### NixOS
+
+IHM is not in nixpkgs. NixOS runs Home Assistant with a short PATH and
+without installing Python packages, so the configuration has to supply
+IHM's core package, `ip`, `ping` and `traceroute`
+([REFERENCES.md § R31](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/REFERENCES.md#r31-home-assistant-on-nixos)):
+
+```nix
+services.home-assistant = {
+  extraComponents = [ "ping" ];  # puts ping on Home Assistant's PATH
+  extraPackages = ps: [
+    (ps.buildPythonPackage rec {
+      pname = "solentlabs_internet_health_monitor_core";
+      version = "0.3.1";
+      pyproject = true;
+      src = ps.fetchPypi {
+        inherit pname version;
+        hash = "sha256-hBJw9STdUXXXOhbkyMhM+WLsSNfhl7CYNefn0aChREg=";
+      };
+      build-system = [ ps.hatchling ];
+      dependencies = [ ps.aiohttp ];
+    })
+  ];
+};
+systemd.services.home-assistant.path = [ pkgs.iproute2 pkgs.traceroute ];
+```
+
+1. Copy `custom_components/internet_health_monitor` from the matching
+   release into `/var/lib/hass/custom_components`, owned by `hass`.
+2. Run `nixos-rebuild switch`, then add the integration.
+
+`version` and `hash` are for release 0.3.1; for another release, change
+both to match it (PyPI lists each file's SHA256).
+
 ### Removal
 
 1. Go to Settings > Devices & Services > Internet Health Monitor
@@ -400,8 +434,12 @@ would use about 39 GB in 30 days. The exact rules: [docs/SPEED_TEST_BACKENDS.md 
 
 ### Bufferbloat
 
-Bufferbloat is delay that builds up when a busy link queues traffic: a
-video call stutters while someone uploads photos. Each speed test
+Bufferbloat is "a phenomenon in which excess buffers in the network
+cause high latency and latency variation"
+([RFC 8033](https://www.rfc-editor.org/rfc/rfc8033.html)). Queueing
+absorbs bursts, but "excessive queueing can lead to unwanted delay"
+([RFC 7567](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2),
+BCP 197). Each speed test
 measures latency at rest and while each direction is loaded; the
 difference is the **latency increase**, one sensor per direction. The
 **bufferbloat grade** reads the larger increase on

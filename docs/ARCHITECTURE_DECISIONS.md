@@ -9,24 +9,27 @@ Use cases: [USE_CASES.md](USE_CASES.md) (`UC-<n>`).
 | ----- | ------- | -------- |
 | [001](#adr-001-bufferbloat-is-measured-passively-in-ihm) | Bufferbloat is measured passively in IHM | Accepted |
 | [002](#adr-002-ihm-stays-a-standalone-integration) | IHM stays a standalone integration | Accepted |
-| [003](#adr-003-speed-testing-with-user-selected-backends) | Speed testing with user-selected backends | Accepted |
-| [004](#adr-004-no-composite-health-sensors) | No composite health sensors | Accepted |
-| [005](#adr-005-core-runs-anywhere) | Core runs anywhere | Accepted |
+| [003](#adr-003-speed-testing-with-user-selected-backends) | Speed testing with user-selected backends | Open |
+| [004](#adr-004-no-composite-health-sensors) | No composite health sensors | Open |
+| [005](#adr-005-core-runs-anywhere) | Core runs anywhere | Open |
 | [006](#adr-006-outside-services-only-by-user-choice) | Outside services only by user choice | Accepted |
 | [007](#adr-007-fixed-60-second-polling) | Fixed 60-second polling | Accepted |
 | [008](#adr-008-minimum-home-assistant-202610) | Minimum Home Assistant 2026.10 | Accepted |
 | [009](#adr-009-jitter-is-consecutive-delay-variation) | Jitter is consecutive delay variation | Accepted |
 | [010](#adr-010-names-are-changed-by-renaming-the-device) | Names are changed by renaming the device | Accepted |
 | [011](#adr-011-roadmap-features-not-built) | Roadmap features not built | Accepted |
-| [012](#adr-012-reachability-confirms-before-off-and-re-checks-fast-while-off) | Reachability confirms before off and re-checks fast while off | Accepted |
+| [012](#adr-012-reachability-confirms-before-off-and-re-checks-fast-while-off) | Reachability confirms before off and re-checks fast while off | Open |
 | [013](#adr-013-long-term-statistics-only-where-they-serve-a-use) | Long-term statistics only where they serve a use | Accepted |
 | [014](#adr-014-ipv4-path-ready-for-ipv6) | IPv4 path, ready for IPv6 | Accepted |
-| [015](#adr-015-internet-reference-ping-on-by-default-to-cloudflare) | Internet reference ping, on by default, to Cloudflare | Accepted |
+| [015](#adr-015-internet-reference-ping-on-by-default-to-cloudflare) | Internet reference ping, on by default, to Cloudflare | Open |
 | [016](#adr-016-gateway-hops-and-dns-always-run) | Gateway, hops and DNS always run | Accepted |
-| [017](#adr-017-speed-test-latency-measured-as-waveform-measures-it) | Speed test latency measured as Waveform measures it | Accepted |
+| [017](#adr-017-speed-test-latency-measured-as-waveform-measures-it) | Speed test latency measured as Waveform measures it | Open |
 | [018](#adr-018-card-form-choices-translated-through-undocumented-frontend-behavior) | Card form choices translated through undocumented frontend behavior | Accepted |
-| [019](#adr-019-latency-timed-off-home-assistants-event-loop) | Latency timed off Home Assistant's event loop | Accepted |
+| [019](#adr-019-latency-timed-off-home-assistants-event-loop) | Latency timed off Home Assistant's event loop | Open |
 | [020](#adr-020-hops-past-the-home) | Hops past the home | Open |
+| [021](#adr-021-hops-follow-the-route) | Hops follow the route | Open |
+| [022](#adr-022-connection-type-is-what-the-system-reports) | Connection type is what the system reports | Open |
+| [023](#adr-023-one-kernel-timed-probe-socket-the-ping-command-as-fallback) | One kernel-timed probe socket, the `ping` command as fallback | Open |
 
 ---
 
@@ -55,18 +58,27 @@ Waveform's scale, R3):
 **Decision:** IHM detects bufferbloat **passively**, from latency it
 already measures. Household traffic (the motivating case: camera video
 filling a 10 Mbps uplink while cloud gaming lags, see USE_CASES.md)
-shows as first-ISP-hop latency rising above its idle baseline while
-gateway latency stays flat. A gateway rise instead points to LAN or
-Wi-Fi queueing (UC-8). It costs almost no data, loads nobody's servers,
-and graphs in HA against the camera's streaming state.
+shows as latency rising above its idle baseline. The readings say
+where a rise starts and whether it carries on: one that starts at hop 2
+and carries through hop 3 and the internet reference, while the gateway
+stays flat, is consistent with a queue at or past the link out of the
+home; one that starts at the gateway is consistent with a queue at or
+before it, on the LAN or Wi-Fi (UC-8). A rise at one hop that later hops
+do not share is consistent with that router answering pings slowly
+(R29). It costs almost no data, loads nobody's servers, and graphs in HA
+against the camera's streaming state.
 
 **Constraints:**
 
 - The passive signal works with no active test configured. Active
   tests are separate and opt-in
   ([ADR-003](#adr-003-speed-testing-with-user-selected-backends)).
-- Gateway and first-ISP-hop latency stay separate entities in ms with
-  stable entity ids, so the comparison can be made in HA.
+- Gateway, hop and internet reference latency stay separate entities
+  in ms with stable entity ids, so the comparison can be made in HA.
+- **Wording.** Docs and labels state where a rise starts and whether
+  later hops and the internet reference share it: "consistent with a
+  queue at or past hop 2", never "the queue is in the modem". Where a
+  queue sits is not observed, only where latency rises.
 
 **Verify before relying on it** (Open Verification Items in
 REFERENCES.md):
@@ -120,11 +132,9 @@ by the internet reference (ADR-015), a stable host past the ISP.
 **Constraints:**
 
 - No code dependency between IHM and CMM in either direction.
-- Combined diagnosis happens in HA over entities (UC-7). Three ping
-  points localize a queue: router (IHM gateway), modem (CMM modem ping
-  latency) and first ISP hop (IHM). ISP hop rising while modem ping
-  stays flat under load puts the queue in the modem's upstream (DOCSIS)
-  buffer, not LAN/Wi-Fi. IHM therefore keeps stable entity ids and ms
+- Combined diagnosis happens in HA over entities (UC-7): Cable Modem
+  Monitor's modem readings beside IHM's path readings, read as ADR-001
+  § Wording states. IHM therefore keeps stable entity ids and ms
   units.
 - ROADMAP non-goal "Cloud telemetry: all data stays local" stands. Any
   future telemetry would be a separate, opt-in consumer of HA entities,
@@ -134,24 +144,26 @@ by the internet reference (ADR-015), a stable host past the ISP.
 
 ## ADR-003: Speed testing with user-selected backends
 
-**Status:** Accepted
+**Status:** Open
 
 **Question:** Offer active speed tests, given hass-speedtest-ookla (R8)
 already ships throughput, loaded latency and a bloat grade?
 
 **Decision:** Yes, done better than R8.
 
-- **One interface, one module per backend.** Each backend runs a test and
-  returns download, upload, idle latency, loaded latency per direction
-  and the data it used (Core `speed_test.py`, `backends/`). Adding a
-  provider means adding one module.
+- **One interface, one module per backend.** A backend generates load:
+  it runs each direction and returns download, upload and the data it
+  used (Core `speed_test.py`, `backends/`). It measures no latency; IHM's
+  bufferbloat component does, the same way for every backend (ADR-017).
+  Adding a provider means adding one module.
 - **The user chooses the backend:** Cloudflare, M-Lab NDT7 or
   LibreSpeed, or none (the default).
 - **IHM runs its own tests.** No backend reads another HA integration's
   sensors.
-- **Bufferbloat included:** the latency increase under load per
-  direction, and a grade of the larger on Waveform's scale (R3; ADR-004
-  § Grades on a published scale), complementing ADR-001's passive signal.
+- **Bufferbloat included:** IHM's bufferbloat component measures the
+  latency increase under each direction's load and grades the larger on
+  Waveform's scale (R3; ADR-004 § Grades on a published scale;
+  ADR-017), complementing ADR-001's passive signal.
 - **No server to run,** by the user or Solent Labs.
 - **When tests run:** automatic tests, on by default once a service is
   chosen, at a random time from 1 to 5 am local; plus the Run speed test
@@ -210,12 +222,15 @@ already ships throughput, loaded latency and a bloat grade?
   Written permission from a provider would reopen it.
 - No backend accepts a license or terms for the user, and client
   libraries must have a license compatible with distribution.
+- **Same entities on every backend.** What one provider reports beyond
+  throughput and data used (M-Lab's TCPInfo, R9) appears at most in
+  diagnostics, never as an entity.
 
 ---
 
 ## ADR-004: No composite health sensors
 
-**Status:** Accepted
+**Status:** Open
 
 **Question:** Offer a 0-100 `connection_quality` sensor or a
 `connection_healthy` composite binary sensor?
@@ -234,8 +249,18 @@ already ships throughput, loaded latency and a bloat grade?
   template.
 
 **Constraint:** Every IHM entity reports one observed measurement or
-state, or a grade under § Grades on a published scale below. `gateway_reachable` and
-`internet_reachable` stay: each reports one directly observed state.
+state, or a grade under § Grades on a published scale below.
+`gateway_reachable`, `internet_reachable` and `dns_resolving` each
+report one directly observed state: the gateway answered a ping, the
+internet reference answered a ping (ADR-015), the DNS server resolved a
+lookup of a new name, replying NOERROR or NXDOMAIN (R14; ADR-012).
+
+**Names say what was measured.** An entity's name and card label say
+what was measured and where it was aimed, never an assumed location or
+cause. Hop 1 is "Hop 1 (gateway)": the default route names it. Hop 2 is
+"Hop 2": who runs that router is not observed. The connection type is
+what the system reports (ADR-022). Ids already in a user's registry
+keep their names; a new install's ids follow these names (ADR-010).
 
 **Grades on a published scale.** A grade that reads one measured quantity
 against a published, cited scale is a reading, not a composite: it
@@ -249,7 +274,8 @@ hides no signal and invents no cutoff. Allowed when:
 
 IHM's one grade: the speed test bufferbloat grade, Waveform's scale applied
 to the larger latency increase under load, as Waveform grades (R3); the
-download and upload increases are sensors of their own.
+download and upload increases are sensors of their own. IHM's bufferbloat
+component measures them, the same way for every backend (ADR-017).
 hass-speedtest-ookla's grade uses a scale of its own above B (R8); IHM
 keeps to the source's.
 
@@ -257,7 +283,7 @@ keeps to the source's.
 
 ## ADR-005: Core runs anywhere
 
-**Status:** Accepted
+**Status:** Open
 
 **Decision:** The measurement core is a standalone Python package under
 the Solent Labs namespace, following Cable Modem Monitor's packaging
@@ -282,8 +308,11 @@ them.
 **Platforms:** Linux and Windows. Only the probes
 differ by OS (gateway, system DNS, ping, trace, host environment); they
 sit behind one `Platform` interface in `core/platforms/`, and
-`get_platform()` picks the module. Linux runs `ip`, `ping` and
-`traceroute`. Windows calls the IP Helper API directly (R13), so it
+`get_platform()` picks the module. Linux reads the default route from
+`/proc/net/route` (R32) and pings through Core's own ICMP socket, with
+the `ping` command as fallback (ADR-023); `ping` is required only when
+no ICMP socket opens. `traceroute` is optional: without it hops 2 and 3 stay
+unknown and everything else is measured. Windows calls the IP Helper API directly (R13), so it
 parses no text and works in any display language, without admin rights.
 Windows reports round-trip times in whole milliseconds (R13); a
 sub-millisecond gateway reads 0 or 1 ms there. Any other OS raises
@@ -457,7 +486,7 @@ targets Platinum.
 
 **Decision:** No prefix setting. Entity names and ids start with the
 device name, which defaults to "Internet Health" (`const.DEVICE_NAME`),
-short enough for readable ids (`sensor.internet_health_hop_2_latency_isp`).
+short enough for readable ids (`sensor.internet_health_hop_2_latency`).
 Users who want another prefix rename the device in HA, which offers to
 rename the entity ids to match (.github/README.md § Renaming).
 
@@ -495,33 +524,38 @@ and a new decision here.
 
 ## ADR-012: Reachability confirms before off and re-checks fast while off
 
-**Status:** Accepted
+**Status:** Open
 
-**Context:** Gateway reachable and Internet reachable changed only on the
-60-second poll (ADR-007). Internet reachable rested on one DNS query, so
-one lost UDP packet showed a false outage for a minute, and recovery took
-up to a minute to show. Cable Modem Monitor runs a separate health probe
-every 30 s by default (its `modem_health.py`); a constant faster probe
-costs traffic all the time.
+**Context:** Gateway reachable, Internet reachable and DNS resolving
+change on the 60-second poll (ADR-007). On one poll alone, one lost
+packet, a ping or a UDP DNS query, shows a false outage for a minute,
+and recovery takes up to a minute to show. Cable Modem Monitor runs a
+separate health probe every 30 s by default (its `modem_health.py`); a
+constant faster probe costs traffic all the time.
 
 **Decision:** Check faster only while something is failing.
 
 - While healthy, nothing runs between polls.
-- A failed poll result does not turn a sensor off. Quick checks (one
-  gateway ping, or one DNS query) follow 5 s apart; only if 2 more fail
-  does it turn off. One answer keeps it on.
-- While off, one quick check every 10 s; the first answer turns it back
-  on. A successful poll also turns it on at once.
+- A failed poll result does not turn a sensor off. Quick checks of the
+  sensor's own target (one gateway ping, one internet reference ping,
+  or one DNS lookup) follow 5 s apart; only if 2 more fail does it turn
+  off. One success keeps it on.
+- While off, one quick check every 10 s; the first success turns it
+  back on. A successful poll also turns it on at once.
 - A first poll that fails shows unknown until confirmed.
+- **Nothing checks during a speed test.** A quick check due during a
+  test waits for it to end, as the poll does, so the test's own load
+  never turns a sensor off. Only the bufferbloat component measures
+  during a test (ADR-017).
 
 Core holds the logic (`reachability.py`) and the checks
-(`NetworkDiagnostics.check_gateway`, `check_internet`); the host does the
-scheduling (ADR-005). The counts are in `timing.py`.
+(`NetworkDiagnostics.check_gateway`, `check_internet`, `check_dns`); the
+host does the scheduling (ADR-005). The counts are in `timing.py`.
 
 **Consequences:** An outage shows within the poll interval plus about
-10 s; recovery within about 10 s. Quick checks are counted in the usage
-totals. During an outage the internet check costs one DNS query every
-10 s.
+10 s; recovery within about 10 s, or after a running speed test ends.
+Quick checks are counted in the usage totals. During an outage each
+failing sensor costs one ping or one DNS query every 10 s.
 
 **Constraint:** Nothing is added to the healthy path; a faster constant
 cadence, such as a passive bufferbloat probe (ADR-007), needs a new
@@ -588,16 +622,17 @@ asks for it (ADR-011's constraint). Until then:
   the DNS latency probe already queries an IPv6 resolver over IPv6
   (`dns_probe.py`); diagnostics redaction handles both (`redact.py`).
 - **Where IPv6 would be added**, each IPv4-only today:
-  1. Gateway: `ip route show default` lists IPv4 routes (`platforms/linux.py`);
-     IPv6 needs `ip -6 route show default`.
+  1. Gateway: `/proc/net/route` lists IPv4 routes (`platforms/linux.py`,
+     R32); IPv6 routes are in `/proc/net/ipv6_route`.
   2. Windows probes: `IcmpSendEcho` takes an IPv4 address
      (`platforms/_iphlpapi.py`, R13).
   3. Default trace target: `DEFAULT_TRACE_TARGET` is an IPv4 address.
   4. Hop ownership: `origin_query_name()` looks up IPv4 only
      (`hop_owner.py`).
   5. Entities: a second set of hop sensors, with unique ids per family.
-  6. Linux `ping` and `traceroute` take the address as given; their
-     IPv6 behavior on each supported host needs checking before use.
+  6. Linux pings through Core's own ICMP socket, IPv4 only (ADR-023),
+     and `traceroute` takes the address as given; IPv6 needs an ICMPv6
+     socket and checking on each supported host before use.
 
 **Constraint:** Code that takes an address accepts either family and
 checks the family where it matters, through `PATH_IP_VERSION`; no new
@@ -607,7 +642,7 @@ IPv4-only parsing.
 
 ## ADR-015: Internet reference ping, on by default, to Cloudflare
 
-**Status:** Accepted
+**Status:** Open
 
 **Context:** Hops 1 and 2 place a slowdown at home or on the line
 (UC-3, UC-8). Nothing places one past the ISP (UC-9). Hop 3 is the
@@ -635,8 +670,14 @@ work, and on auto it may time a resolver at home (ARCHITECTURE.md
   measured path (ADR-014).
 - **The traceroute aims at it.** Trace target: the reference when set,
   else the DNS server if public, else `DEFAULT_TRACE_TARGET`.
+- **Internet reachable is the reference answering.** It reports whether
+  a host past the ISP answered a ping; DNS resolving reports whether the
+  DNS server resolved a lookup (ADR-004). Quick checks ping the reference
+  (ADR-012).
+- **The bufferbloat grade reads it** (ADR-017).
 - **Off is its only switch.** Gateway, hops and DNS always run
-  (ADR-016); choosing Off stops the reference and removes its sensors.
+  (ADR-016); choosing Off stops the reference and removes its sensors,
+  Internet reachable included.
 
 **Constraint:** A new default provider needs its terms read and this
 ADR updated first.
@@ -665,48 +706,84 @@ provider. Hop ownership and speed tests keep their own opt-in options
 
 ## ADR-017: Speed test latency measured as Waveform measures it
 
-**Status:** Accepted
+**Status:** Open
 
 **Context:** The grade reads Waveform's scale (R3; ADR-004 § Grades on
 a published scale), which Waveform applies to its own measurement: an
 8 s idle phase, probes every 100 ms, a fixed 4 s warm-up and the mean
-(R3). Cloudflare's client takes 22 idle probes, probes every 400 ms
-under load and uses the median (R5). Graded on Waveform's scale, such
-readings can put idle above loaded: a negative increase, which users
-read as nonsense.
+(R3). A grade means the same on every backend only if its inputs are
+measured the same way on every backend. Backends report latency
+differently: an HTTP client times its own probes to the test server,
+and NDT7 reports the server kernel's round trip of the test's own flow,
+with no idle phase (R9). A backend generates load; how latency moves
+under that load is IHM's to measure (ADR-003).
 
-**Decision:** Measure the grade's inputs as Waveform does
-(SPEED_TEST_BACKENDS.md § How IHM Measures):
+**Decision:** IHM's bufferbloat component measures latency around every
+speed test, whatever the backend (SPEED_TEST_BACKENDS.md § How IHM
+Measures):
 
-- Load: 10 s per direction over 4 streams, the length of an ndt7 test
-  (R9). Waveform loads 20 s over 12 streams (R3); matching it costs
-  data per test, which competes with test frequency within the data
-  budget (SPEED_TEST_BACKENDS.md § Data Use).
-- Probes: one starts every 0.1 s without waiting for earlier ones, over
-  six connections opened first; one still out at a phase's end is not
-  counted.
-- Idle: 8 s of probes.
-- Loaded: probes after a 4 s warm-up, which throughput also
-  leaves out, timed from the start of load (Waveform: from the first
-  byte). A data limit reached inside it measures the whole run.
-- Means, idle and loaded. NDT7 idle stays the server's minimum round
-  trip: the protocol has no idle phase.
-- An increase below 0 reads 0, as Waveform shows "+0" and
-  hass-speedtest-ookla clamps (R8).
+- **Phases.** 8 s idle before any load, then each direction's load
+  (10 s, ADR-003). Loaded readings leave out each direction's first
+  4 s, timed from the start of load (Waveform: from the first byte), as
+  throughput does. A data limit reached inside the warm-up measures the
+  whole run.
+- **Probes.** One ICMP echo every 0.1 s to each of hops 1 to 3 and the
+  internet reference (ADR-015), timed off the event loop (ADR-019,
+  ADR-023). A reply still out at a phase's end is not counted.
+- **Readings.** The mean per target and phase. The internet
+  reference's are the speed test's idle, download and upload latency
+  and their increases. Each hop's loaded means are sensors of their own
+  ("Hop 2 latency during upload"), so a rise can be read along the path
+  (ADR-001 § Wording). An increase below 0 reads 0, as Waveform shows
+  "+0" and hass-speedtest-ookla clamps (R8).
+- **The grade** reads the larger of the internet reference's two
+  increases on Waveform's scale (R3). The reference is a host past the
+  ISP whose job is to answer, the final hop R29 says to weigh; a router
+  answering pings to itself can show latency of its own (R29). With the
+  reference Off there is no speed test latency and no grade; throughput
+  is still reported.
+- **Nothing else measures during a test.** The poll and quick checks
+  wait for it to end (ADR-012), so no other reading carries the test's
+  load.
 
-**Trade-offs:** No extra test data. Throughput and loaded latency come
-from the last 6 s of each direction, about 60 loaded samples. The mean
-counts spikes, the bloat signal, but a stray slow probe moves it more
-than a median. About 3 to 4 times as many probe requests as
-Cloudflare's client, each tiny. About 8 s more per test. Results differ
-from speed.cloudflare.com's for the same line. On lines above about
-500 Mbit/s, the first automatic test (250 MB each way) reaches its
-limit inside the warm-up and is measured whole; later tests are sized
-to run past it.
+**Differences from Waveform, stated to users:** Waveform times HTTP
+requests to nearby CDN hosts (R3); IHM pings the path and the
+reference. Waveform loads 20 s over 12
+streams (R3); IHM 10 s per direction over the backend's streams, the
+length of an ndt7 test (R9). Results differ from Waveform's and from
+speed.cloudflare.com's for the same line.
 
-**Constraint:** Speed test latency stays measured as REFERENCES.md § R3
-records Waveform's method, unless this ADR is rewritten first.
-Re-reading Waveform and updating R3 is a deliberate change.
+**Trade-offs:** About 1,100 pings per test (4 targets, 10 a second,
+about 28 s), each 64 bytes. NDT7 tests take 8 s longer for the idle
+phase. The mean counts spikes, the bloat signal, but a stray slow reply
+moves it more than a median. A queue on the test server's path that the
+reference's path does not share is not seen. The reference's terms
+neither permit nor forbid ping (R27).
+
+**Pinging the test server instead** would keep a grade with the
+reference Off, but bufferbloat is delay a loaded link adds to other
+traffic (R35), and neither Waveform nor bufferbloat.net's quick test
+measures latency to the host carrying the load (R3, R7). The reference
+is one fixed target for every backend and test.
+
+**To settle before Accepted:**
+
+1. A before-and-after on one connection: the grade from the HTTP
+   probes against the component's, so an upgrade shifts no grade
+   unexplained.
+2. The probe rate to hops: routers may rate limit echo replies (R29),
+   so 0.1 s per hop may need to be slower than the reference's.
+3. How the poll after a test knows the queue has drained: a packet
+   capture of one test on the HA host shows how long sending continues
+   after the test ends.
+4. Which IP version the load uses on the HA host: Home Assistant's web
+   session allows IPv6 (R36), while IHM pings over IPv4 (ADR-014), so
+   the load and the probes may take different paths past the ISP.
+
+**Constraint:** Speed test latency stays measured as this ADR states,
+and the method as REFERENCES.md § R3 records Waveform's, unless this ADR
+is rewritten first. Re-reading Waveform and updating R3 is a deliberate
+change.
 
 ---
 
@@ -742,41 +819,41 @@ in the card depends on it.
 
 ## ADR-019: Latency timed off Home Assistant's event loop
 
-**Status:** Accepted
+**Status:** Open
 
-**Context:** Two readings are timed by Core itself: DNS latency, and
-the HTTP speed test probes behind idle and loaded latency (Cloudflare,
-LibreSpeed). Ping latency is the round-trip time `ping` reports (R10);
-NDT7 latency is the server kernel's (R9). Timed on Home Assistant's
-event loop, a reply is stamped only when the loop gets to it, so time
-the loop spends on other work reads as latency. During a speed test
-that other work includes moving the test's own data, which inflates
-loaded latency and the bufferbloat grade built on it.
+**Context:** Core times two kinds of reading itself: DNS latency, and
+pings through its own ICMP socket (ADR-023), the bufferbloat
+component's included (ADR-017). The `ping` command, the fallback,
+reports its own round-trip time (R10). Timed on Home Assistant's event loop, a reply is stamped only
+when the loop gets to it, so time the loop spends on other work reads
+as latency. During a speed test that other work includes moving the
+test's own data, which inflates loaded latency and the bufferbloat
+grade built on it.
 
 **Decision:** Core times its own latency readings away from that loop.
 
-- DNS: the query runs on a worker thread (`asyncio.to_thread`) with a
-  blocking UDP socket. The thread reads the clock right before it sends
-  and right after the reply arrives. The owner lookup's TXT queries
-  (ADR-006) use the same exchange.
-- Speed test probes: a thread with its own event loop and its own
-  HTTP session starts and times every probe, warm-up included, for the
-  length of the test. The load streams stay on the session the host
-  passes in. A session belongs to one loop, so probes cannot share it;
-  the host passes the SSL context its session verifies servers with
-  (`probe_ssl`), so both trust the same certificate authorities. Home
-  Assistant passes the context its shared session uses
-  (`homeassistant.util.ssl.client_context`). Without one, aiohttp's default. When
-  the test ends the thread's loop shuts down its executor and waits for
-  it, so no thread outlives the test.
+- **One timed exchange** sends every probe Core times: DNS queries
+  over UDP, the owner lookup's TXT queries (ADR-006) and pings over
+  ICMP (ADR-023). It runs on a worker thread (`asyncio.to_thread`) with
+  a blocking socket.
+- **Kernel stamps on Linux.** The kernel stamps the reply as it arrives
+  and the request as the driver sends it, else as it enters the send
+  queue (`SO_TIMESTAMPING_NEW`, R37). Where a stamp is missing, or on
+  Windows, the thread reads the clock right before it sends and right
+  after the reply arrives. Diagnostics count the readings timed each
+  way.
+- **During a speed test** each target's probes run on one thread for
+  the length of the test; when the test ends the thread is joined, so
+  none outlives it.
 
-**Trade-offs:** One extra thread per DNS query, held until the reply or
-the timeout, and one per speed test. A thread still needs Python's
-interpreter lock to read the clock, so a busy loop can add a little,
-bounded by the interpreter's thread switch interval. A paused or
-starved host still adds its pause, as it does to everything on that
-machine. The probe session takes only the host's SSL context, not
-other settings a host gives its shared session.
+**Trade-offs:** One extra thread per DNS query or ping, held until the
+reply or the timeout, and one per target during a speed test. A thread
+reading Python's clock waits for the interpreter lock: in a bench,
+pure-Python work elsewhere in the process added 11 to 57 ms on average,
+while moving data on the loop added nothing (R37). Kernel stamps
+removed that delay; they need driver support for the send stamp (R37).
+A paused or starved host still adds its pause, as it does to everything
+on that machine.
 
 LibreSpeed's server choice probes each listed server once, together, on
 the host's loop: a ranking, not a reading, and a busy moment delays all
@@ -815,3 +892,108 @@ Discussed in [Ideas #28](https://github.com/solentlabs/internet_health_monitor/d
   Changed section in a minor version.
 
 **Constraint:** Until decided, hops are counted from the gateway.
+
+---
+
+## ADR-021: Hops follow the route
+
+**Status:** Open
+
+**Context:** Hops 2 and 3 are the routers an hourly trace finds at those
+positions (`PATH_RECHECK_S`). If a hop kept its place for as long as it
+answered pings, then after the ISP reroutes, a router off the path would
+stay measured as hop 2.
+
+**Decision:** Each hourly trace sets hops 2 and 3 to the routers that
+answered at those positions. A position with no answer, or a trace that
+fails, keeps its router.
+
+**Consequences:** Sensors are by position (unique id
+`<entry>_hop_2_latency`), so nothing migrates. After a reroute a hop's
+history steps to the new router; the CHANGELOG's Changed section says
+so.
+
+**Constraint:** A hop's target changes only from a trace's answer at
+that position.
+
+---
+
+## ADR-022: Connection type is what the system reports
+
+**Status:** Open
+
+**Context:** Read from an interface name's prefix (`eth`, `wlan`, ...),
+connection type misses names outside the list, which read unknown: `end0` on
+HA OS on a Raspberry Pi (community reports only, R33) and USB adapters
+named `enx...`. A virtual machine's adapter reads Ethernet whatever the
+host machine uses. Both fail ADR-004 § Names say what was measured.
+
+**Decision:** Connection type reads the default route's interface as
+Linux labels it, from the interface's own files and resolved path, as
+the kernel's sysfs rules allow and systemd's `networkctl` does (R33).
+Checked in this order, the first match wins:
+
+- **Wi-Fi:** `DEVTYPE=wlan` in its `uevent`, or its own `wireless`
+  directory.
+- **Bridge:** `DEVTYPE=bridge` in its `uevent`.
+- **Virtual:** its path resolves under `/sys/devices/virtual/`, or Home
+  Assistant reports chassis `vm` (HA OS and Supervised only).
+- **Ethernet:** `type` 1, Ethernet framing, on a device with hardware
+  behind it: what `networkctl` calls "ether". It is not proof of a
+  cable: a virtual machine's adapter on a Container or Core install,
+  or a phone tethered over USB, reads Ethernet too. The README says so.
+- **Unknown:** anything else.
+
+A container on the host's network sees the host's interfaces (R33).
+Links to other devices, such as `device` and `phy80211`, are never
+read (R33).
+
+**To settle before Accepted:** in the beta, `DEVTYPE=wlan` on a real
+Wi-Fi adapter, and the chassis on HA OS hosts.
+
+**Constraint:** No state is inferred from an interface's name.
+
+---
+
+## ADR-023: One kernel-timed probe socket, the `ping` command as fallback
+
+**Status:** Open
+
+**Context:** The `ping` command reports its own round-trip time (R10),
+but a host may not have it: on NixOS, Home Assistant's service has
+`ping` only when its Ping or Wake on LAN integration is enabled (R31).
+icmplib, the library Home Assistant's Ping integration uses, reads
+Python's clock (R34), which other Python work in Home Assistant's
+process can delay by tens of ms (R37). DNS and pings timed two ways
+would not be timed alike.
+
+**Decision:**
+
+- **Linux pings through ADR-019's timed exchange,** on Core's own ICMP
+  socket, with kernel stamps (R37).
+- **The echo code is one Core module, `icmp.py`:** it builds the echo
+  request, computes the checksum and matches each reply to its own
+  request. It holds nothing else and has no `homeassistant` import.
+- **Socket order, chosen once per run:** an unprivileged ICMP socket,
+  which needs the process's group inside `net.ipv4.ping_group_range`;
+  else a raw socket, which needs root or `CAP_NET_RAW`; else the `ping`
+  command (R38).
+- **Windows stays on `IcmpSendEcho`** (ADR-005, R13).
+- **`traceroute` stays the command,** optional (ADR-005).
+- **No ICMP library.** icmplib is not used (R34).
+
+**Trade-offs:** Core owns its echo code and its tests. Cable Modem Monitor pings through icmplib;
+the two projects time pings differently.
+
+**To settle before Accepted:**
+
+1. A bench on one Linux host, not WSL: echoes interleaved by method to
+   the gateway, a far hop and the internet reference, comparing the
+   mean round trip and jitter (ADR-009) of the socket against the
+   `ping` command.
+2. Kernel send stamps on real adapters (REFERENCES.md, Open
+   Verification Item 12).
+
+**Constraint:** On Linux, every reading Core times itself goes through
+the one timed exchange; the socket is used only after the bench shows
+its readings agree with the `ping` command's.
