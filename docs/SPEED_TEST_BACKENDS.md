@@ -13,27 +13,34 @@ any of these providers.
 
 ## At a Glance
 
-| Backend | Loaded latency | Who sees your public IP address | Limits |
-| --------- | ---------------- | ---------------------------------- | -------- |
-| **Cloudflare** | Yes, per direction | Cloudflare; it says it truncates the address to /24 (IPv4) or /48 (IPv6) (R5) | None published; IHM's limits apply |
-| **M-Lab NDT7** | Server's view of round-trip time; download good, upload approximate | **M-Lab publishes it with every result, permanently** | 4 automated a day at random times; 40 a day in all |
-| **LibreSpeed** | Yes, per direction | The volunteer server you are matched with | None published; IHM's limits apply |
-| Fast.com | Not offered: Netflix's terms forbid automated access to its websites ([below](#why-not-fastcom)) | | |
-| Ookla | Not offered: personal, non-commercial license, which IHM won't accept for you | | |
-| Self-hosted server | Not offered: IHM never requires running a server | | |
+| Backend | Who sees your public IP address | Limits |
+| --------- | ---------------------------------- | -------- |
+| **Cloudflare** | Cloudflare; it says it truncates the address to /24 (IPv4) or /48 (IPv6) (R5) | None published; IHM's limits apply |
+| **M-Lab NDT7** | **M-Lab publishes it with every result, permanently** | 4 automated a day at random times; 40 a day in all |
+| **LibreSpeed** | librespeed.org, for its server list, and every listed volunteer server, each asked once to choose the quickest | None published; IHM's limits apply |
+| Fast.com | Not offered: Netflix's terms forbid automated access to its websites ([below](#why-not-fastcom)) | |
+| Ookla | Not offered: personal, non-commercial license, which IHM won't accept for you | |
+| Self-hosted server | Not offered: IHM never requires running a server | |
+
+A backend loads the line and reports throughput. Latency under that
+load is IHM's own measurement, the same for every backend
+([How IHM Measures](#how-ihm-measures)).
 
 Every speed test, with any provider, shows the provider your public IP
 address: the test is a connection from your network to theirs.
 
 ## What a Test Measures
 
-Every backend returns the same result (Core `speed_test.SpeedTestResult`):
+Every test reports the same result (Core `speed_test.SpeedTestResult`).
+The latency rows are IHM's pings (§ How IHM Measures); those to the
+internet reference need it on:
 
 | Field | Meaning |
 | ------- | --------- |
 | Download, upload | Mbit/s of test data received or sent. No overhead factor is added, so it reads a few percent below the line rate that includes TCP/IP headers |
-| Idle latency | Mean round trip before any load |
-| Download latency, upload latency | Mean round trip while that direction is loaded. Minus idle latency, this is bufferbloat |
+| Idle latency | Mean round trip to the internet reference before any load |
+| Download latency, upload latency | Mean round trip to the internet reference while that direction is loaded. Minus idle latency, this is bufferbloat |
+| Hop latency during download, upload | Per hop, 1 to 3: mean round trip while that direction is loaded, so a rise can be read along the path |
 | Data used | Megabytes of test data, both directions, so you can budget a data cap |
 | Ended by, duration | Per direction: `time` if it ran its window (for M-Lab's download, until the server ended it), `data_limit` if its limit stopped it early; and the seconds it was loaded |
 | Latency increase | Per direction, loaded minus idle latency: bufferbloat. 0 when loaded latency is not above idle, as Waveform shows it (REFERENCES.md § R3) |
@@ -48,24 +55,32 @@ and IHM's usage totals include it.
 
 ## How IHM Measures
 
-One engine serves the HTTP backends; NDT7 follows M-Lab's protocol.
+**Latency, every backend**
+([ADR-017](ARCHITECTURE_DECISIONS.md#adr-017-speed-test-latency-measured-as-waveform-measures-it)):
 
-**HTTP backends** (Cloudflare, LibreSpeed):
-
-1. **Probes:** a small request starts every 0.1 s without waiting for
-   earlier ones, so one that stalls holds up no other. Six requests in
-   parallel open the probe connections first and are not counted. A
-   request still out when its phase ends, or one that fails, is not
-   counted. Each reads the time to the first response byte, less
-   Cloudflare's processing time from its `server-timing` header (R5).
-   Spacing, scheduling and the six connections are Waveform's (R3).
-   Probes run on their own thread, event loop and HTTP session, so the
-   work of moving the test's data never delays a reading; that session
-   verifies servers with the host's SSL context
-   (ARCHITECTURE_DECISIONS.md § ADR-019).
+1. **Probes:** one ICMP echo every 0.1 s to each of hops 1 to 3 and the
+   internet reference, each timed off the event loop as a poll's ping
+   is (ADR-019, ADR-023), so a slow reply never delays the next. A
+   reply still out when its phase ends is not counted; an echo waits
+   at most 2 s. The 0.1 s spacing and the mean are Waveform's (R3).
+   A backend only marks when each direction's load starts and ends.
 2. **Idle latency:** the mean of 8 s of probes, before any load.
-   Waveform's idle phase and statistic (R3).
-3. **Download:** 4 parallel streams, each fetching large chunks back to
+   Waveform's idle phase (R3).
+3. **Loaded latency:** the mean of each direction's probes after its
+   warm-up (below), or over the whole run when a data limit ends it
+   inside the warm-up.
+4. **The grade** reads the larger of the internet reference's two
+   increases. With the internet reference Off, a test reports
+   throughput and hop latency, with no internet latency and no grade.
+
+Waveform times web requests to nearby CDN hosts and loads the line for
+20 s over 12 streams (R3), so its results, and speed.cloudflare.com's,
+differ from IHM's for the same line.
+
+**Throughput, HTTP backends** (Cloudflare, LibreSpeed). One engine
+serves both:
+
+1. **Download:** 4 parallel streams, each fetching large chunks back to
    back, for 10 s. The first 4 s, while TCP ramps up, is left out:
    throughput is the bytes received after it, over the time after it.
    4 s is Waveform's warm-up (R3), timed here from the start of load,
@@ -74,21 +89,20 @@ One engine serves the HTTP backends; NDT7 follows M-Lab's protocol.
    (250 MB each way) does this on lines above about 500 Mbit/s; later
    tests are sized from the last test's speed to run past the warm-up
    ([Data Use](#data-use)).
-4. **Upload:** the same, with 4 streams posting chunks.
-5. **Loaded latency:** the mean of the probes each direction answers
-   after its warm-up (or over the whole run, as above).
+2. **Upload:** the same, with 4 streams posting chunks.
 
-**M-Lab NDT7** (R9): the Locate API picks the nearest server; the
-download and upload run over a WebSocket for up to 10 s each, as the
-ndt7 protocol specifies. Download throughput is bytes received over
-elapsed time, the method of M-Lab's own client. Upload throughput is the
-byte count the server reports, which excludes data still queued on the
-sending side. Idle latency is the server kernel's minimum round-trip
-time (the protocol has no idle phase); loaded latency is the mean of
-its smoothed round-trip time during each direction.
+**Throughput, M-Lab NDT7** (R9): the Locate API picks the nearest
+server; the download and upload run over a WebSocket. The protocol
+expects up to 10 s each way. IHM closes a download the server has not
+ended at 13 s, when the protocol says a client may close, and sends
+upload for 10 s; the server measures its upload for 10 s, then closes it
+(R9). Download throughput is bytes
+received over elapsed time, the method of M-Lab's own client. Upload
+throughput is the byte count the server reports, which excludes data still queued on the
+sending side.
 
-**Every backend** identifies itself as `internet-health-monitor/<version>`
-in its User-Agent (and, for M-Lab, as `client_name`), sends nothing to a
+**Every backend** identifies itself as
+`internet-health-monitor/<version> (+https://github.com/solentlabs/internet_health_monitor)` in its User-Agent (and, for M-Lab, as `client_name`), sends nothing to a
 results or telemetry endpoint, and gives up after 60 s.
 
 ## Running Tests and Limits
@@ -132,12 +146,13 @@ counts toward the 4 and waits a random time of up to an hour. Any run past
 
 ## Data Use
 
-The rules in Core `data_plan.py`; .github/README.md § How Much Data Speed Tests
+The rules in Core `data_plan.py`; SPEED_TESTING.md § How Much Data Speed Tests
 Use shows them for typical lines. A whole test beats a short one, so
 IHM sizes each test to finish and spaces tests to fit the budget.
 
 - **A full test** loads each direction for `SPEED_TEST_DIRECTION_S`
-  (10 s), so it moves about that many seconds of each direction's
+  (10 s; an M-Lab download can run to `SPEED_TEST_NDT7_MAX_S`, 13 s), so
+  it moves about that many seconds of each direction's
   speed: 1.25 MB per Mbit/s, about 1.3 GB on a 1000/40 line. Each
   result reports the exact amount (Data used).
 - **Automatic data limit** (setting 0): each direction gets 10 s at the
@@ -167,8 +182,8 @@ IHM sizes each test to finish and spaces tests to fit the budget.
 
 ### Cloudflare
 
-- **Choose it if** you want per-direction loaded latency from a large
-  network, without your result being published.
+- **Choose it if** you want a large network without your result being
+  published.
 - **Privacy:** Cloudflare says it truncates the address it receives to
   /24 (IPv4) or /48 (IPv6). The anonymized measurements it shares with
   partners come from its own speed test page; IHM does not post to
@@ -190,8 +205,9 @@ IHM sizes each test to finish and spaces tests to fit the budget.
 - **Limits:** M-Lab asks automated clients for no more than 4 tests a
   day at random times, and interactive users for no more than 40 (R9);
   IHM enforces both ([Running Tests and Limits](#running-tests-and-limits)).
-- **Latency:** NDT7 has no separate latency test; the server's
-  round-trip readings stand in, and upload latency may be unreliable.
+- **Latency:** IHM's own pings, as with every backend; the server's
+  round-trip readings are not used. The 8 s idle phase makes each test
+  8 s longer than M-Lab's own client.
 
 ### LibreSpeed
 
@@ -199,8 +215,9 @@ IHM sizes each test to finish and spaces tests to fit the budget.
   servers.
 - **Server:** IHM fetches LibreSpeed's public server list and uses the
   one that answers fastest (R20).
-- **Privacy:** the server's operator sees your address. IHM sends no
-  telemetry; LibreSpeed's own website does (R20).
+- **Privacy:** librespeed.org and every listed server's operator see
+  your address: IHM fetches the list, then asks each server once. IHM
+  sends no telemetry; LibreSpeed's own website does (R20).
 - **Terms:** none published for the public servers (R20); your limits
   keep use modest.
 
@@ -231,4 +248,7 @@ One module in Core's `backends/` implementing `SpeedTestBackend`, one
 entry in `speed_test_runner._backends` and its name in `speed_test.BACKEND_NAMES`, tests against an in-process fake of the
 provider, and a row in each table here and in
 [ARCHITECTURE.md § Data Leaving the Host](ARCHITECTURE.md#data-leaving-the-host).
-HTTP providers reuse the shared engine by describing their URLs.
+A backend only loads: it runs each direction inside
+`load.loading(direction)` and reports throughput, and `bufferbloat.py`
+measures latency against those marks. HTTP providers reuse the shared
+engine by describing their URLs.

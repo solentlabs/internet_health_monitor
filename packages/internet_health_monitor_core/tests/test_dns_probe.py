@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import socket
 import struct
+import sys
 import threading
 import time
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -17,8 +19,8 @@ from solentlabs.internet_health_monitor_core.dns_probe import (
     build_query,
     parse_rcode,
     parse_txt_answers,
-    query_time_ms,
     query_txt,
+    timed_query,
 )
 
 
@@ -39,6 +41,9 @@ RCODE_CASES = [
     ("truncated header", b"\x12\x34\x81",              None),
 ]
 # fmt: on
+
+# On Linux the kernel stamps both ends (ADR-019, R37); elsewhere the clock times it
+KERNEL_TIMINGS = ("driver", "scheduler")
 
 # How long the event loop stays busy while a reply waits (ADR-019)
 BUSY_LOOP_S = 0.3
@@ -96,20 +101,21 @@ EXCHANGE_CASES = [
 @pytest.mark.parametrize(
     ("description", "rcode", "stray_first", "measured"), EXCHANGE_CASES, ids=[c[0] for c in EXCHANGE_CASES]
 )
-async def test_query_time_ms(description: str, rcode: int | None, stray_first: bool, measured: bool) -> None:
-    """A finished resolution gives a time; failure or silence gives None."""
+async def test_timed_query(description: str, rcode: int | None, stray_first: bool, measured: bool) -> None:
+    """A finished resolution gives a timed reply; failure or silence gives None."""
     loop = asyncio.get_running_loop()
     transport, _ = await loop.create_datagram_endpoint(
         lambda: _FakeDnsServer(rcode, stray_first), local_addr=("127.0.0.1", 0)
     )
     port = transport.get_extra_info("sockname")[1]
     try:
-        result = await query_time_ms("127.0.0.1", timeout_s=0.3, port=port)
+        result = await timed_query("127.0.0.1", timeout_s=0.3, port=port)
     finally:
         transport.close()
     assert (result is not None) is measured
-    if measured:
-        assert result is not None and 0 <= result < 300
+    if result is not None:
+        assert 0 <= result.ms < 300
+        assert result.timing in (KERNEL_TIMINGS if sys.platform.startswith("linux") else ("clock",))
 
 
 def _answer_when_told(server: socket.socket, rcode: int, received: threading.Event, send: threading.Event) -> None:
@@ -122,7 +128,7 @@ def _answer_when_told(server: socket.socket, rcode: int, received: threading.Eve
 
 # Loopback only, as above; the server runs on its own thread so it answers while the loop is busy.
 @pytest.mark.usefixtures("socket_enabled")
-async def test_query_time_ms_excludes_busy_loop() -> None:
+async def test_timed_query_excludes_busy_loop() -> None:
     """A reply that arrives while the event loop is busy is timed at its arrival (ADR-019)."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as server:
         server.bind(("127.0.0.1", 0))
@@ -130,14 +136,14 @@ async def test_query_time_ms_excludes_busy_loop() -> None:
         received, send = threading.Event(), threading.Event()
         thread = threading.Thread(target=_answer_when_told, args=(server, RCODE_NXDOMAIN, received, send))
         thread.start()
-        task = asyncio.create_task(query_time_ms("127.0.0.1", timeout_s=2, port=server.getsockname()[1]))
+        task = asyncio.create_task(timed_query("127.0.0.1", timeout_s=2, port=server.getsockname()[1]))
         while not received.is_set():
             await asyncio.sleep(0.001)
         send.set()
         time.sleep(BUSY_LOOP_S)  # the loop does other work while the reply arrives
         result = await task
         thread.join()
-    assert result is not None and result < BUSY_LOOP_S * 1000 / 2
+    assert result is not None and result.ms < BUSY_LOOP_S * 1000 / 2
 
 
 def txt_reply(query: bytes, rcode: int, texts: list[list[str]]) -> bytes:
@@ -215,3 +221,13 @@ async def test_query_txt(description: str, rcode: int, texts: list[list[str]], e
     finally:
         transport.close()
     assert result == expected
+
+
+async def test_timed_query_no_route() -> None:
+    """A server the host has no route to fails at connect, before anything is sent: None."""
+    sock = MagicMock()
+    sock.__enter__.return_value = sock
+    sock.connect.side_effect = OSError("network is unreachable")
+    with patch("solentlabs.internet_health_monitor_core.dns_probe.socket.socket", return_value=sock):
+        assert await timed_query("192.0.2.1", timeout_s=0.3) is None
+    sock.send.assert_not_called()

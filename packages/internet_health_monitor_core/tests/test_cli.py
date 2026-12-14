@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from solentlabs.internet_health_monitor_core import cli, mlab_runs
+from solentlabs.internet_health_monitor_core.bufferbloat import Targets
 from solentlabs.internet_health_monitor_core.mlab_runs import MlabRun
 from solentlabs.internet_health_monitor_core.network_diagnostics import NetworkDiagnostics, NetworkDiagnosticsResult
 from solentlabs.internet_health_monitor_core.speed_test import DataLimit, SpeedTestError, SpeedTestResult
@@ -204,6 +205,21 @@ def test_speed_test_arguments_rejected(argv: list[str], message: str, capsys: py
     assert message in capsys.readouterr().err
 
 
+def test_speed_test_pings_what_a_poll_found() -> None:
+    """One poll first finds the hops; the test pings them and the internet reference, through the poll's platform."""
+    result = SpeedTestResult("cloudflare", "s", 100.0, 10.0, 12.0, 40.0, 300.0, 140.0, 1.0)
+    targets = Targets(("192.168.1.1", None, None), "9.9.9.9")
+    with (
+        patch.object(NetworkDiagnostics, "run_diagnostics", AsyncMock()) as poll,
+        patch.object(NetworkDiagnostics, "speed_test_targets", return_value=targets),
+        patch.object(cli, "run_speed_test", AsyncMock(return_value=result)) as run,
+    ):
+        assert cli.main(["--speed-test", "cloudflare", "--internet-reference", "9.9.9.9"]) == 0
+    poll.assert_awaited_once()
+    assert run.call_args.args[3] == targets
+    assert run.call_args.args[4].name in ("linux", "windows")
+
+
 def test_speed_test_prints_result_or_reason() -> None:
     """A speed test prints its result as JSON; a failure prints the reason and exits 1."""
     result = SpeedTestResult("mlab", "s", 100.0, 10.0, 12.0, 40.0, 300.0, 140.0, 1.0)
@@ -236,6 +252,12 @@ def state_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setattr(sys, "stdin", _Terminal())
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def no_real_poll(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The poll a speed test runs first is scripted: no real network in tests."""
+    monkeypatch.setattr(NetworkDiagnostics, "run_diagnostics", AsyncMock(return_value=_result()))
 
 
 def _runs_file() -> Path:

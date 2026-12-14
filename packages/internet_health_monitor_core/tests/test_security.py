@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 import pytest
 
 from solentlabs.internet_health_monitor_core.backends import librespeed, ndt7
+from solentlabs.internet_health_monitor_core.bufferbloat import LoadWindows
 from solentlabs.internet_health_monitor_core.network_diagnostics import NetworkDiagnostics, NetworkDiagnosticsConfig
 from solentlabs.internet_health_monitor_core.platforms import linux
 from solentlabs.internet_health_monitor_core.platforms.linux import (
     LinuxPlatform,
-    parse_default_route,
+    parse_proc_route,
     parse_resolv_conf,
     parse_traceroute_hops,
 )
@@ -41,28 +42,36 @@ BAD_TARGETS: list[str] = [
 @pytest.mark.parametrize("target", BAD_TARGETS)
 async def test_probes_refuse_non_addresses(target: str) -> None:
     """ping and traceroute run only for a literal IP address; anything else is never executed."""
-    run = AsyncMock()
-    with patch.object(linux, "_run", run):
-        assert await LinuxPlatform().ping(target, 2) == (False, None)
-        assert await LinuxPlatform().trace(target, 3) == {}
+    run, ping_run, exchange = AsyncMock(), MagicMock(), MagicMock()
+    for kind in ("dgram", "raw", None):  # Core's ICMP socket and the ping command alike
+        with (
+            patch.object(linux, "choose_icmp_socket", return_value=kind),
+            patch.object(linux, "_run", run),
+            patch("subprocess.run", ping_run),
+            patch.object(linux, "exchange", exchange),
+        ):
+            assert await LinuxPlatform().ping(target, 2) == (False, None, None)
+            assert LinuxPlatform().echo(target, 2) == (False, None, None)
+            assert await LinuxPlatform().trace(target, 3) == {}
     run.assert_not_called()
+    ping_run.assert_not_called()
+    exchange.assert_not_called()
 
 
 # ┌───────────────────────────────────────────────────────┬────────────────────┐
 # │ tool output                                           │ parsed             │
 # ├───────────────────────────────────────────────────────┼────────────────────┤
-# │ default via -x dev eth0                               │ gateway None       │
+# │ /proc/net/route gateway -x                            │ line skipped       │
 # │ 1  -oFoo  1.0 ms                                      │ no hop             │
 # │ 1  fe80::1:-x  1.0 ms                                 │ no hop             │
 # │ nameserver --help                                     │ no server          │
-# │ default via 2001:db8::1 dev eth0                      │ IPv6 kept          │
 # └───────────────────────────────────────────────────────┴────────────────────┘
 def test_parsers_keep_only_addresses() -> None:
     """Tool output that is not an address is dropped by every parser."""
-    assert parse_default_route("default via -x dev eth0") == (None, "eth0")
+    route = "Iface Destination Gateway Flags RefCnt Use Metric Mask\neth0 00000000 -x 0003 0 0 0 00000000\n"
+    assert parse_proc_route(route) == (None, None)
     assert parse_traceroute_hops(" 1  -oFoo  1.0 ms\n 2  fe80::1:-x  1.0 ms", 3) == {}
     assert parse_resolv_conf("nameserver --help\n") is None
-    assert parse_default_route("default via 2001:db8::1 dev eth0") == ("2001:db8::1", "eth0")
 
 
 async def test_configured_dns_server_must_be_an_address() -> None:
@@ -94,4 +103,4 @@ async def test_ndt7_refuses_plain_websocket() -> None:
         pytest.raises(SpeedTestError, match="no M-Lab server could be reached"),
     ):
         async with aiohttp.ClientSession() as session:
-            await backend.run(session, DataLimit(1, 1), Transfer())
+            await backend.run(session, DataLimit(1, 1), Transfer(), LoadWindows())

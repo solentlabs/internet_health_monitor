@@ -1,6 +1,6 @@
 """Measure what IHM adds to Home Assistant's SQLite database, using HA's own recorder schema.
 
-Two figures for users (.github/README.md § Database Space, REFERENCES.md § R28):
+Two figures for users (docs/DATA_AND_USAGE.md § Database Space, REFERENCES.md § R28):
 
 - State history: every change of an IHM sensor, kept 10 days by default, then purged.
   Always recorded; an integration cannot turn it off (R23).

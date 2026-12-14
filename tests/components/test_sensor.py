@@ -60,7 +60,7 @@ async def test_names_come_from_translations(hass: HomeAssistant, setup_entry: Se
     entry = await setup_entry()
     state = hass.states.get(entity_id(hass, "sensor", entry, "hop_2_latency") or "")
     assert state is not None
-    assert state.attributes["friendly_name"] == "Internet Health Hop 2 latency (ISP)"
+    assert state.attributes["friendly_name"] == "Internet Health Hop 2 latency"
 
 
 @pytest.mark.parametrize(
@@ -118,14 +118,18 @@ async def test_undetected_hop_is_unknown(hass: HomeAssistant, setup_entry: Setup
 # │ host environment in the poll             │ state        │ interface  │ description                  │
 # ├──────────────────────────────────────────┼──────────────┼────────────┼──────────────────────────────┤
 # │ wifi on wlan0                            │ wifi         │ wlan0      │ classified                   │
-# │ ethernet on eth0                         │ ethernet     │ eth0       │ classified                   │
-# │ unknown on wg0                           │ unknown      │ wg0        │ unclassified name            │
+# │ ethernet on end0                         │ ethernet     │ end0       │ classified                   │
+# │ virtual on veth1                         │ virtual      │ veth1      │ classified                   │
+# │ bridge on br0                            │ bridge       │ br0        │ classified                   │
+# │ unknown on wg0                           │ unknown      │ wg0        │ not classified               │
 # │ not detected yet                         │ unknown      │ None       │ before detection             │
 # └──────────────────────────────────────────┴──────────────┴────────────┴──────────────────────────────┘
 # fmt: off
 CONNECTION_CASES: list[tuple[HostEnvironment | None, str, str | None, str]] = [
     (HostEnvironment("wifi", "wlan0"),     "wifi",        "wlan0", "wifi"),
-    (HostEnvironment("ethernet", "eth0"),  "ethernet",    "eth0",  "ethernet"),
+    (HostEnvironment("ethernet", "end0"),  "ethernet",    "end0",  "ethernet"),
+    (HostEnvironment("virtual", "veth1"),  "virtual",     "veth1", "virtual"),
+    (HostEnvironment("bridge", "br0"),     "bridge",      "br0",   "bridge"),
     (HostEnvironment("unknown", "wg0"),    STATE_UNKNOWN, "wg0",   "unclassified"),
     (None,                                 STATE_UNKNOWN, None,    "not_detected"),
 ]

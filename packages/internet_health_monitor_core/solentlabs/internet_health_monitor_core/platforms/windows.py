@@ -8,7 +8,7 @@ from collections.abc import Callable
 from typing import Protocol, TypeVar
 
 from ..timing import TRACE_PROBE_TIMEOUT_S
-from .base import HostEnvironment
+from .base import HostEnvironment, Ping, PingMethod
 
 _LOGGER = logging.getLogger(__name__)
 _T = TypeVar("_T")
@@ -68,16 +68,25 @@ class WindowsPlatform:
         _LOGGER.debug("Detected system DNS servers: %s", servers)
         return servers[0] if servers else None
 
-    async def ping(self, host: str, timeout_s: int) -> tuple[bool, float | None]:
-        """Send one echo request; latency is the round-trip time Windows reports."""
+    @property
+    def ping_method(self) -> PingMethod:
+        """Windows pings through IcmpSendEcho (R13)."""
+        return "icmp_send_echo"
+
+    async def ping(self, host: str, timeout_s: int) -> Ping:
+        """Send one echo request off the event loop."""
+        return await asyncio.to_thread(self.echo, host, timeout_s)
+
+    def echo(self, host: str, timeout_s: int) -> Ping:
+        """One echo, blocking; latency is the round-trip time Windows reports."""
         try:
-            status, _, rtt = await self._call(self._api.echo, host, DEFAULT_TTL, timeout_s * 1000)
+            status, _, rtt = self._api.echo(host, DEFAULT_TTL, timeout_s * 1000)
         except OSError as e:
             _LOGGER.debug("Ping error for %s: %s", host, e)
-            return False, None
+            return Ping(False, None, None)
         if status != IP_SUCCESS:
-            return False, None
-        return True, None if rtt is None else float(rtt)
+            return Ping(False, None, None)
+        return Ping(True, None if rtt is None else float(rtt), None)
 
     async def trace(self, target: str, max_hops: int) -> dict[int, str]:
         """Send echo requests with TTL 1..max_hops; each hop is the router that answers."""
@@ -105,6 +114,6 @@ class WindowsPlatform:
         """Nothing optional either: tracing uses the IP Helper API."""
         return []
 
-    async def host_environment(self) -> HostEnvironment:
+    async def host_environment(self, chassis: str | None = None) -> HostEnvironment:
         """Not detected on Windows: every field reports unknown."""
         return HostEnvironment()

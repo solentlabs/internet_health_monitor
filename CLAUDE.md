@@ -64,13 +64,18 @@ Hard constraints. When in doubt, the principle wins over convenience.
 
 - **Separation of concerns.** Measurement logic has no `homeassistant`
   import; the HA layer adapts results to entities. Each speed test
-  backend is one module behind one interface (ADR-003).
+  backend is one module behind one interface: it generates load and
+  reports throughput. Latency under that load is measured by IHM's
+  bufferbloat component, the same way for every backend (ADR-003,
+  ADR-017).
 - **KISS.** The simplest design that meets the use case. No options,
   flags or infrastructure until a use case needs them.
 - **Measure what we observe; don't infer.** Each entity reports one
   measured value or observed state, or a grade of one measured value on
   a published, cited scale. No composite scores, confidence scores or
-  multi-signal voting (ADR-004).
+  multi-signal voting (ADR-004). An entity's name and card label say
+  what was measured and where it was aimed, never an assumed location
+  or cause.
 - **Don't load what we may not load.** Speed test backends follow
   ADR-003's conditions. Never accept a license or terms on the user's
   behalf.

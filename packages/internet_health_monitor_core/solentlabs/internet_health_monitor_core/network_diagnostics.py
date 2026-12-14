@@ -22,12 +22,14 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from time import monotonic
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from . import dns_probe
+from .bufferbloat import Targets
 from .hop_owner import HopOwner, lookup_owner, origin_query_name
 from .platforms import HostEnvironment, Platform, get_platform
 from .platforms.base import is_ip
+from .timed_exchange import Reply, Timing
 from .timing import (
     DEFAULT_DNS_TIMEOUT,
     DEFAULT_PING_COUNT,
@@ -239,25 +241,6 @@ class NetworkDiagnosticsResult:
                 return hop
         return None
 
-    # Legacy compatibility properties
-    @property
-    def isp_hop_ip(self) -> str | None:
-        """Legacy: Get ISP hop IP (hop 2)."""
-        hop = self.get_hop(2)
-        return hop.ip if hop else None
-
-    @property
-    def isp_hop_reachable(self) -> bool:
-        """Legacy: Get ISP hop reachability (hop 2)."""
-        hop = self.get_hop(2)
-        return hop.reachable if hop else False
-
-    @property
-    def isp_hop_latency_ms(self) -> float | None:
-        """Legacy: Get ISP hop latency (hop 2)."""
-        hop = self.get_hop(2)
-        return hop.latency_ms if hop else None
-
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for coordinator data."""
         return {
@@ -295,6 +278,8 @@ class NetworkDiagnosticsConfig:
     hop_ownership: bool = False
     # A public IPv4 address pinged every poll as a reading past the ISP; None is off (ADR-015)
     internet_reference: str | None = DEFAULT_INTERNET_REFERENCE
+    # The host's chassis as HA's Supervisor reports it ("vm" reads Virtual, ADR-022); None elsewhere
+    chassis: str | None = None
 
 
 class NetworkDiagnostics:
@@ -343,7 +328,6 @@ class NetworkDiagnostics:
         self._hop_ips: dict[int, str] = {}
         self._last_trace: float | None = None  # monotonic time of the last traceroute
         self._no_hops_logged = False  # "No hops detected" is a warning once, not per retry
-        self._hop_answered: dict[int, bool] = {}  # whether each known hop answered the last poll
 
         # Cached reverse DNS names (hop_number -> hostname)
         self._hop_hostnames: dict[int, str] = {}
@@ -364,6 +348,8 @@ class NetworkDiagnostics:
 
         # Everything sent since this instance was created (hosts keep their own running totals)
         self.counts = ProbeCounts()
+        # Latency readings Core timed itself, by how they were timed (ADR-019)
+        self._readings_timed: dict[Timing, int] = dict.fromkeys(get_args(Timing), 0)
 
     @property
     def platform(self) -> Platform:
@@ -450,7 +436,8 @@ class NetworkDiagnostics:
 
         # Run checks in parallel
         gateway_task = self._check_gateway()
-        hops_task = self._check_all_hops() if self._hop_ips else self._empty_hops()
+        known = any(self._hop_target(hop) for hop in range(1, NUM_HOPS + 1))
+        hops_task = self._check_all_hops() if known else self._empty_hops()
         self.counts.dns_queries += 1
         dns_task = self._check_dns()
 
@@ -477,7 +464,6 @@ class NetworkDiagnostics:
             hops_result: list[HopInfo] = []
         else:
             hops_result = results[1]
-        self._hop_answered = {h.hop_number: h.reachable for h in hops_result}
 
         # Handle DNS result
         if isinstance(results[2], BaseException):
@@ -587,7 +573,7 @@ class NetworkDiagnostics:
         """Trace while hops are missing (after a power cut the host often boots before the modem
         is ready), and once complete, again every PATH_RECHECK_S in case the ISP side changed.
         """
-        if self._gateway_ip and self._trace_due():
+        if self._trace_due():  # a tunnel's default route can have no gateway, so trace without one
             self._update_hops(await self._detect_hops())
 
     def _trace_due(self) -> bool:
@@ -602,10 +588,9 @@ class NetworkDiagnostics:
         return await self._platform.trace(self._trace_target or DEFAULT_TRACE_TARGET, NUM_HOPS)
 
     def _update_hops(self, hops: dict[int, str]) -> None:
-        """Fill missing hops, and replace a known one only if it stopped answering; log a change, not a trace.
+        """Set each position to the router that answered there (ADR-021); log a change, not a trace.
 
-        A known hop that still answers is kept: an ISP that spreads traffic over parallel
-        routers returns a different one per trace. A failed or partial trace changes nothing.
+        A position with no answer, or a failed trace, keeps its router.
         """
         target = self._trace_target or DEFAULT_TRACE_TARGET
         if not hops:
@@ -615,9 +600,7 @@ class NetworkDiagnostics:
             else:
                 _LOGGER.debug("No hops detected toward %s; keeping the known hops", target)
             return
-        changed = {
-            k: v for k, v in sorted(hops.items()) if self._hop_ips.get(k) != v and not self._hop_answered.get(k, False)
-        }
+        changed = {k: v for k, v in sorted(hops.items()) if self._hop_ips.get(k) != v}
         if not changed:
             _LOGGER.debug("Hops toward %s unchanged", target)
             return
@@ -646,7 +629,7 @@ class NetworkDiagnostics:
         # Ping all detected hops in parallel
         tasks = []
         for hop_num in range(1, NUM_HOPS + 1):
-            ip = self._hop_ips.get(hop_num)
+            ip = self._hop_target(hop_num)
             if ip:
                 tasks.append(self._check_single_hop(hop_num, ip))
             else:
@@ -662,7 +645,7 @@ class NetworkDiagnostics:
                 hops.append(
                     HopInfo(
                         hop_number=hop_num,
-                        ip=self._hop_ips.get(hop_num),
+                        ip=self._hop_target(hop_num),
                         latency_ms=None,
                         jitter_ms=None,
                         reachable=False,
@@ -722,7 +705,8 @@ class NetworkDiagnostics:
         Returns:
             Dict with reachable, latency_ms, packets_sent, packets_received.
         """
-        if not self._gateway_ip:
+        gateway = self._gateway_target()
+        if not gateway:
             return {
                 "reachable": False,
                 "latency_ms": None,
@@ -731,7 +715,7 @@ class NetworkDiagnostics:
                 "packets_received": 0,
             }
 
-        packets_received, avg_latency, jitter = await self._ping_target(self._gateway_ip)
+        packets_received, avg_latency, jitter = await self._ping_target(gateway)
 
         return {
             "reachable": packets_received > 0,
@@ -758,14 +742,34 @@ class NetworkDiagnostics:
         mean = sum(rtts) / len(rtts) if rtts else None
         return replies, round_or_none(mean, MS_DECIMALS), round_or_none(consecutive_jitter(rtts), MS_DECIMALS)
 
+    def _hop_target(self, hop: int) -> str | None:
+        """A hop's address: the trace's, and for hop 1 without one the default route's gateway."""
+        return self._hop_ips.get(hop) or (self._gateway_ip if hop == 1 else None)
+
+    def _gateway_target(self) -> str | None:
+        """What Gateway reachable pings: the default route's gateway, else the trace's first hop."""
+        return self._gateway_ip or self._hop_ips.get(1)
+
+    def speed_test_targets(self) -> Targets:
+        """What a speed test pings: hops 1 to 3 as last detected, and the internet reference (ADR-017)."""
+        return Targets(tuple(self._hop_target(hop) for hop in range(1, NUM_HOPS + 1)), self._reference)
+
     async def check_gateway(self) -> bool:
-        """One ping to the detected gateway, between polls (ADR-012); False if none was detected."""
-        if not self._gateway_ip:
+        """One ping to the gateway, between polls (ADR-012); False if there is none."""
+        gateway = self._gateway_target()
+        if not gateway:
             return False
-        ok, _ = await self._single_ping(self._gateway_ip)
+        ok, _ = await self._single_ping(gateway)
         return ok
 
     async def check_internet(self) -> bool:
+        """One ping to the internet reference, between polls (ADR-012, ADR-015); False when there is none."""
+        if not self._reference:
+            return False
+        ok, _ = await self._single_ping(self._reference)
+        return ok
+
+    async def check_dns(self) -> bool:
         """One DNS query to the server under test, between polls (ADR-012)."""
         self.counts.dns_queries += 1
         return bool((await self._check_dns())["success"])
@@ -773,17 +777,28 @@ class NetworkDiagnostics:
     async def _single_ping(self, host: str) -> tuple[bool, float | None]:
         """Ping once; return (reply received, round-trip ms or None if not reported)."""
         self.counts.pings += 1
-        return await self._platform.ping(host, self.config.ping_timeout)
+        ping = await self._platform.ping(host, self.config.ping_timeout)
+        if ping.timing is not None:  # timed by Core, so counted (ADR-019)
+            self._readings_timed[ping.timing] += 1
+        return ping.reached, ping.ms
 
     async def _check_dns(self) -> dict[str, Any]:
         """Time one query to the DNS server under test (dns_probe, R14)."""
         server = self._dns_server or FALLBACK_DNS_SERVER
         try:
-            latency_ms = await dns_probe.query_time_ms(server, self.config.dns_timeout)
+            reply = await dns_probe.timed_query(server, self.config.dns_timeout)
         except (OSError, ValueError) as e:
             _LOGGER.debug("DNS probe to %s failed: %s", server, e)
-            latency_ms = None
+            reply = None
+        latency_ms = self._timed(reply)
         return {"success": latency_ms is not None, "latency_ms": round_or_none(latency_ms, MS_DECIMALS)}
+
+    def _timed(self, reply: Reply | None) -> float | None:
+        """A timed reading's round trip in ms, counting how it was timed; None without a reply."""
+        if reply is None:
+            return None
+        self._readings_timed[reply.timing] += 1
+        return reply.ms
 
     def reset_gateway(self) -> None:
         """Reset cached gateway to force re-detection.
@@ -798,7 +813,6 @@ class NetworkDiagnostics:
         Call this if you suspect the network configuration has changed.
         """
         self._hop_ips = {}
-        self._hop_answered = {}
         self._last_trace = None
         self._no_hops_logged = False
 
@@ -810,6 +824,8 @@ class NetworkDiagnostics:
             "hops_detected": len(self._hop_ips),
             "hostnames_collected": self._hostnames_collected,
             "trace_target": self._trace_target,
+            "ping_method": self._platform.ping_method,
+            "readings_timed": dict(self._readings_timed),
         }
 
     def reset_hostnames(self) -> None:
@@ -898,7 +914,7 @@ class NetworkDiagnostics:
 
     async def _detect_host_environment(self) -> HostEnvironment:
         """Detect the host environment (connection type, container)."""
-        env = await self._platform.host_environment()
+        env = await self._platform.host_environment(self.config.chassis)
         _LOGGER.info(
             "Host environment: connection=%s, interface=%s, container=%s",
             env.connection_type,
@@ -906,22 +922,3 @@ class NetworkDiagnostics:
             env.container_type or "native",
         )
         return env
-
-
-# Convenience function for simple usage
-async def run_network_diagnostics(
-    dns_server: str = DEFAULT_DNS_SERVER,
-) -> NetworkDiagnosticsResult:
-    """Run network diagnostics with default settings.
-
-    Convenience function for one-off diagnostics.
-
-    Args:
-        dns_server: DNS server to test against.
-
-    Returns:
-        NetworkDiagnosticsResult with all metrics.
-    """
-    config = NetworkDiagnosticsConfig(dns_server=dns_server)
-    diagnostics = NetworkDiagnostics(config=config)
-    return await diagnostics.run_diagnostics()

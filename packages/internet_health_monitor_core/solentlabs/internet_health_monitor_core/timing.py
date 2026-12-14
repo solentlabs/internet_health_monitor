@@ -20,6 +20,8 @@ DEFAULT_PING_TIMEOUT = 2
 PING_PROCESS_GRACE_S = 3
 # Seconds to wait for each trace probe (traceroute -w, IcmpSendEcho per TTL).
 TRACE_PROBE_TIMEOUT_S = 2
+# Extra seconds per hop before a traceroute process that has not exited is killed.
+TRACE_HOP_GRACE_S = 1
 # Seconds to wait for one DNS reply (latency probe and hop ownership).
 DEFAULT_DNS_TIMEOUT = 5
 # Seconds to wait for one reverse DNS lookup.
@@ -27,11 +29,14 @@ REVERSE_DNS_TIMEOUT_S = 5
 
 
 def steady_poll_bound_s(ping_count: int = PING_COUNT_MAX) -> int:
-    """Longest a regular poll can take: the slowest target, since targets run in parallel.
+    """Longest a poll without a trace can take: the slowest target, since targets run in parallel.
 
     Each target's pings run one after another, each bounded by its timeout plus
-    the process grace; the DNS probe runs alongside. Detection (traceroute,
-    hostnames, ownership) runs only on the first poll and after a reset.
+    the process grace; the DNS probe runs alongside. A poll that traces (the
+    first, every TRACE_RETRY_S while a hop is missing, every PATH_RECHECK_S, and
+    after a reset) adds the trace and, after a hop change, hostname and owner
+    lookups, so at a high ping count in an outage it can pass POLL_INTERVAL_S.
+    Home Assistant starts the next poll after one ends, so polls never overlap.
     """
     pings = ping_count * (DEFAULT_PING_TIMEOUT + PING_PROCESS_GRACE_S)
     return max(pings, DEFAULT_DNS_TIMEOUT)
@@ -53,8 +58,10 @@ SPEED_TEST_LIMIT_CHECK_S = 0.05
 SPEED_TEST_NDT7_MAX_S = 13.0
 # NDT7: seconds to wait after an upload for the server's last measurements before closing.
 SPEED_TEST_NDT7_CLOSE_GRACE_S = 1.0
-# Seconds before a whole speed test is abandoned.
+# Seconds before a whole speed test is abandoned; a reload waits at most this long for one.
 SPEED_TEST_TIMEOUT_S = 60.0
+# NDT7: seconds to wait for the server to answer a WebSocket close.
+SPEED_TEST_NDT7_WS_CLOSE_S = 5.0
 # Seconds to wait for one request that is not a load stream (lookups, probes).
 SPEED_TEST_REQUEST_TIMEOUT_S = 10.0
 # Per-test data limit in MB, both directions together; a limit set by hand stops each direction

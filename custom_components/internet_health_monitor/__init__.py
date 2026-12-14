@@ -90,7 +90,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: InternetHealthConfigEntry) -> bool:
     """Set up from a config entry; fail clearly if this host cannot measure anything."""
-    installation_type = (await async_get_system_info(hass))["installation_type"]
+    system_info = await async_get_system_info(hass)
+    installation_type = system_info["installation_type"]
     core = await hass.async_add_executor_job(_core_version)
     _LOGGER.info("%s v%s starting [%s] — core: %s", NAME, VERSION, installation_type, core)
     options = entry.options
@@ -101,6 +102,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: InternetHealthConfigEntr
         host_dns=partial(_async_host_dns, hass) if is_hassio(hass) else None,
         hop_ownership=options.get(CONF_HOP_OWNERSHIP, False),
         internet_reference=reference_address(options.get(CONF_INTERNET_REFERENCE, DEFAULT_INTERNET_REFERENCE)),
+        chassis=system_info.get("chassis"),
     )
 
     try:
@@ -121,7 +123,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: InternetHealthConfigEntr
 
     usage = UsageTracker(hass)
     await usage.async_load()
-    coordinator = InternetHealthCoordinator(hass, entry, diagnostics, usage)
+    # Internet reachable watches the internet reference, so it exists only while one is set (ADR-015).
+    targets: tuple[ReachabilityTarget, ...] = (
+        ("gateway", "internet", "dns") if config.internet_reference else ("gateway", "dns")
+    )
+    coordinator = InternetHealthCoordinator(hass, entry, diagnostics, usage, targets)
     await coordinator.async_config_entry_first_refresh()
 
     entry.runtime_data = InternetHealthRuntimeData(

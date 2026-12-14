@@ -24,7 +24,7 @@
           "hop_ownership": "Standardmäßig aus. Zeigt den Netzbetreiber (ASN) jedes öffentlichen Hops. Sendet diese Hop-Adressen (die Router Ihres Anbieters, nicht Ihre eigene Adresse) über Ihren DNS-Server an den kostenlosen IP-zu-ASN-Dienst von Team Cymru. Private und gemeinsam genutzte Anbieteradressen haben keinen Eigentümer und werden nie gesendet.",
           "usage_totals": "Standardmäßig aus. Fügt sechs Diagnosesensoren hinzu: gesendete Pings, ausgeführte Traceroutes, gesendete DNS-Anfragen, ausgeführte Speedtests sowie herunter- und hochgeladene Speedtest-Daten, gezählt seit der Installation. Gezählt wird auch, wenn dies aus ist.",
           "long_term_statistics": "Standardmäßig aus. Speichert stündliche Statistiken zu Latenz, Jitter, Paketverlust, DNS-Latenz und Speedtest-Werten für Trends über Monate; Home Assistant löscht sie nie, daher belegen sie jedes Jahr etwa 10 bis 15 MB mehr in seiner Datenbank. Aus: Der Verlauf deckt weiterhin die letzten 10 Tage ab. Schaltest du es später aus, warnt Home Assistant einmal pro Sensor, bis du dessen Statistiken unter Entwicklerwerkzeuge > Statistiken löschst.",
-          "speed_test_backend": "Standardmäßig aus. Ein Test lädt bis zu 10 s je Richtung mit dem gewählten Dienst herunter und hoch; dieser sieht deine öffentliche IP-Adresse. M-Lab veröffentlicht jedes Ergebnis mit dieser Adresse dauerhaft; du wirst um Bestätigung gebeten. Cloudflare gibt an, diese Adresse auf /24 (IPv4) bzw. /48 (IPv6) zu kürzen; IHM sendet ihm keine Ergebnisse. LibreSpeed nutzt Server von Freiwilligen. IHM ist mit keinem davon verbunden. Auf der nächsten Seite legst du fest, wann Tests laufen und wie viele Daten sie verbrauchen dürfen."
+          "speed_test_backend": "Standardmäßig aus. Ein Test lädt bis zu 10 s je Richtung (ein M-Lab-Download bis zu 13 s) mit dem gewählten Dienst herunter und hoch; dieser sieht deine öffentliche IP-Adresse. M-Lab veröffentlicht jedes Ergebnis mit dieser Adresse dauerhaft; du wirst um Bestätigung gebeten. Cloudflare gibt an, diese Adresse auf /24 (IPv4) bzw. /48 (IPv6) zu kürzen; IHM sendet ihm keine Ergebnisse. Bei LibreSpeed sehen sie librespeed.org, für die Serverliste, und jeder gelistete Server von Freiwilligen. IHM ist mit keinem davon verbunden. Auf der nächsten Seite legst du fest, wann Tests laufen und wie viele Daten sie verbrauchen dürfen."
         }
       },
       "reconfigure": {
@@ -49,7 +49,7 @@
           "hop_ownership": "Standardmäßig aus. Zeigt den Netzbetreiber (ASN) jedes öffentlichen Hops. Sendet diese Hop-Adressen (die Router Ihres Anbieters, nicht Ihre eigene Adresse) über Ihren DNS-Server an den kostenlosen IP-zu-ASN-Dienst von Team Cymru. Private und gemeinsam genutzte Anbieteradressen haben keinen Eigentümer und werden nie gesendet.",
           "usage_totals": "Standardmäßig aus. Fügt sechs Diagnosesensoren hinzu: gesendete Pings, ausgeführte Traceroutes, gesendete DNS-Anfragen, ausgeführte Speedtests sowie herunter- und hochgeladene Speedtest-Daten, gezählt seit der Installation. Gezählt wird auch, wenn dies aus ist.",
           "long_term_statistics": "Standardmäßig aus. Speichert stündliche Statistiken zu Latenz, Jitter, Paketverlust, DNS-Latenz und Speedtest-Werten für Trends über Monate; Home Assistant löscht sie nie, daher belegen sie jedes Jahr etwa 10 bis 15 MB mehr in seiner Datenbank. Aus: Der Verlauf deckt weiterhin die letzten 10 Tage ab. Schaltest du es später aus, warnt Home Assistant einmal pro Sensor, bis du dessen Statistiken unter Entwicklerwerkzeuge > Statistiken löschst.",
-          "speed_test_backend": "Standardmäßig aus. Ein Test lädt bis zu 10 s je Richtung mit dem gewählten Dienst herunter und hoch; dieser sieht deine öffentliche IP-Adresse. M-Lab veröffentlicht jedes Ergebnis mit dieser Adresse dauerhaft; du wirst um Bestätigung gebeten. Cloudflare gibt an, diese Adresse auf /24 (IPv4) bzw. /48 (IPv6) zu kürzen; IHM sendet ihm keine Ergebnisse. LibreSpeed nutzt Server von Freiwilligen. IHM ist mit keinem davon verbunden. Auf der nächsten Seite legst du fest, wann Tests laufen und wie viele Daten sie verbrauchen dürfen."
+          "speed_test_backend": "Standardmäßig aus. Ein Test lädt bis zu 10 s je Richtung (ein M-Lab-Download bis zu 13 s) mit dem gewählten Dienst herunter und hoch; dieser sieht deine öffentliche IP-Adresse. M-Lab veröffentlicht jedes Ergebnis mit dieser Adresse dauerhaft; du wirst um Bestätigung gebeten. Cloudflare gibt an, diese Adresse auf /24 (IPv4) bzw. /48 (IPv6) zu kürzen; IHM sendet ihm keine Ergebnisse. Bei LibreSpeed sehen sie librespeed.org, für die Serverliste, und jeder gelistete Server von Freiwilligen. IHM ist mit keinem davon verbunden. Auf der nächsten Seite legst du fest, wann Tests laufen und wie viele Daten sie verbrauchen dürfen."
         }
       },
       "speed_test": {
@@ -112,7 +112,7 @@
           "hop_ownership": "Standardmäßig aus. Zeigt den Netzbetreiber (ASN) jedes öffentlichen Hops. Sendet diese Hop-Adressen (die Router Ihres Anbieters, nicht Ihre eigene Adresse) über Ihren DNS-Server an den kostenlosen IP-zu-ASN-Dienst von Team Cymru. Private und gemeinsam genutzte Anbieteradressen haben keinen Eigentümer und werden nie gesendet.",
           "usage_totals": "Standardmäßig aus. Fügt sechs Diagnosesensoren hinzu: gesendete Pings, ausgeführte Traceroutes, gesendete DNS-Anfragen, ausgeführte Speedtests sowie herunter- und hochgeladene Speedtest-Daten, gezählt seit der Installation. Gezählt wird auch, wenn dies aus ist.",
           "long_term_statistics": "Standardmäßig aus. Speichert stündliche Statistiken zu Latenz, Jitter, Paketverlust, DNS-Latenz und Speedtest-Werten für Trends über Monate; Home Assistant löscht sie nie, daher belegen sie jedes Jahr etwa 10 bis 15 MB mehr in seiner Datenbank. Aus: Der Verlauf deckt weiterhin die letzten 10 Tage ab. Schaltest du es später aus, warnt Home Assistant einmal pro Sensor, bis du dessen Statistiken unter Entwicklerwerkzeuge > Statistiken löschst.",
-          "speed_test_backend": "Standardmäßig aus. Ein Test lädt bis zu 10 s je Richtung mit dem gewählten Dienst herunter und hoch; dieser sieht deine öffentliche IP-Adresse. M-Lab veröffentlicht jedes Ergebnis mit dieser Adresse dauerhaft; du wirst um Bestätigung gebeten. Cloudflare gibt an, diese Adresse auf /24 (IPv4) bzw. /48 (IPv6) zu kürzen; IHM sendet ihm keine Ergebnisse. LibreSpeed nutzt Server von Freiwilligen. IHM ist mit keinem davon verbunden. Auf der nächsten Seite legst du fest, wann Tests laufen und wie viele Daten sie verbrauchen dürfen."
+          "speed_test_backend": "Standardmäßig aus. Ein Test lädt bis zu 10 s je Richtung (ein M-Lab-Download bis zu 13 s) mit dem gewählten Dienst herunter und hoch; dieser sieht deine öffentliche IP-Adresse. M-Lab veröffentlicht jedes Ergebnis mit dieser Adresse dauerhaft; du wirst um Bestätigung gebeten. Cloudflare gibt an, diese Adresse auf /24 (IPv4) bzw. /48 (IPv6) zu kürzen; IHM sendet ihm keine Ergebnisse. Bei LibreSpeed sehen sie librespeed.org, für die Serverliste, und jeder gelistete Server von Freiwilligen. IHM ist mit keinem davon verbunden. Auf der nächsten Seite legst du fest, wann Tests laufen und wie viele Daten sie verbrauchen dürfen."
         }
       },
       "speed_test": {
@@ -195,13 +195,13 @@
         "name": "Hop 1 Paketverlust (Gateway)"
       },
       "hop_2_latency": {
-        "name": "Hop 2 Latenz (Anbieter)"
+        "name": "Hop 2 Latenz"
       },
       "hop_2_jitter": {
-        "name": "Hop 2 Jitter (Anbieter)"
+        "name": "Hop 2 Jitter"
       },
       "hop_2_packet_loss": {
-        "name": "Hop 2 Paketverlust (Anbieter)"
+        "name": "Hop 2 Paketverlust"
       },
       "hop_3_latency": {
         "name": "Hop 3 Latenz"
@@ -230,7 +230,7 @@
           "ethernet": "Ethernet",
           "wifi": "WLAN",
           "bridge": "Bridge",
-          "veth": "Virtuelles Ethernet"
+          "virtual": "Virtuell"
         },
         "state_attributes": {
           "interface": {
@@ -326,6 +326,90 @@
       },
       "speed_test_upload_latency": {
         "name": "Speedtest Latenz beim Upload",
+        "state_attributes": {
+          "backend": {
+            "name": "Backend"
+          },
+          "server": {
+            "name": "Server"
+          },
+          "tested_at": {
+            "name": "Getestet am"
+          }
+        }
+      },
+      "speed_test_hop_1_download_latency": {
+        "name": "Hop 1 Latenz beim Download (Gateway)",
+        "state_attributes": {
+          "backend": {
+            "name": "Backend"
+          },
+          "server": {
+            "name": "Server"
+          },
+          "tested_at": {
+            "name": "Getestet am"
+          }
+        }
+      },
+      "speed_test_hop_1_upload_latency": {
+        "name": "Hop 1 Latenz beim Upload (Gateway)",
+        "state_attributes": {
+          "backend": {
+            "name": "Backend"
+          },
+          "server": {
+            "name": "Server"
+          },
+          "tested_at": {
+            "name": "Getestet am"
+          }
+        }
+      },
+      "speed_test_hop_2_download_latency": {
+        "name": "Hop 2 Latenz beim Download",
+        "state_attributes": {
+          "backend": {
+            "name": "Backend"
+          },
+          "server": {
+            "name": "Server"
+          },
+          "tested_at": {
+            "name": "Getestet am"
+          }
+        }
+      },
+      "speed_test_hop_2_upload_latency": {
+        "name": "Hop 2 Latenz beim Upload",
+        "state_attributes": {
+          "backend": {
+            "name": "Backend"
+          },
+          "server": {
+            "name": "Server"
+          },
+          "tested_at": {
+            "name": "Getestet am"
+          }
+        }
+      },
+      "speed_test_hop_3_download_latency": {
+        "name": "Hop 3 Latenz beim Download",
+        "state_attributes": {
+          "backend": {
+            "name": "Backend"
+          },
+          "server": {
+            "name": "Server"
+          },
+          "tested_at": {
+            "name": "Getestet am"
+          }
+        }
+      },
+      "speed_test_hop_3_upload_latency": {
+        "name": "Hop 3 Latenz beim Upload",
         "state_attributes": {
           "backend": {
             "name": "Backend"
@@ -434,6 +518,9 @@
       },
       "internet_reachable": {
         "name": "Internet erreichbar"
+      },
+      "dns_resolving": {
+        "name": "DNS löst auf"
       }
     },
     "button": {
@@ -493,11 +580,11 @@
       "fields": {
         "include_status": {
           "name": "Netzwerkstatus",
-          "description": "Gateway und Internet erreichbar, DNS-Latenz und „Diagnose aktualisieren“."
+          "description": "Gateway erreichbar, Internet erreichbar, DNS löst auf, DNS-Latenz und „Diagnose aktualisieren“."
         },
         "include_hops": {
           "name": "Jeder Hop",
-          "description": "Eine Karte pro Hop mit aktueller Latenz, Jitter und Paketverlust."
+          "description": "Aktuelle Latenz, Jitter und Paketverlust jedes Hops und der Internet-Referenz: je eine Karte oder eine Tabelle."
         },
         "hop_layout": {
           "name": "Hop-Anordnung",
@@ -505,15 +592,15 @@
         },
         "include_latency": {
           "name": "Latenzdiagramme",
-          "description": "Verlauf der Hop-Latenz und, in einem eigenen Diagramm, der DNS-Latenz."
+          "description": "Verlauf der Hop- und Internet-Latenz und, in einem eigenen Diagramm, der DNS-Latenz."
         },
         "include_jitter": {
           "name": "Jitterdiagramm",
-          "description": "Verlauf des Hop-Jitters."
+          "description": "Verlauf des Hop- und Internet-Jitters."
         },
         "include_packet_loss": {
           "name": "Paketverlustdiagramm",
-          "description": "Verlauf des Hop-Paketverlusts."
+          "description": "Verlauf des Hop- und Internet-Paketverlusts."
         },
         "include_speed_test": {
           "name": "Speedtest",
@@ -535,7 +622,6 @@
     "card_network_path": "Netzwerkpfad",
     "card_hop": "Hop {number}",
     "card_gateway": "Gateway",
-    "card_isp": "Anbieter",
     "card_internet": "Internet",
     "card_dns": "DNS",
     "card_dns_latency": "DNS-Latenz",
@@ -552,6 +638,8 @@
     "card_idle_latency": "Latenz im Leerlauf",
     "card_download_latency": "Latenz beim Download",
     "card_upload_latency": "Latenz beim Upload",
+    "card_during_download": "{place} beim Download",
+    "card_during_upload": "{place} beim Upload",
     "card_last_test": "Letzter Test",
     "card_run_speed_test": "Speedtest ausführen",
     "card_run_confirmation": "Jetzt einen Speedtest ausführen? Er nutzt etwa 20 Sekunden lang deine gesamte Verbindung, und seine Daten zählen zu deinem Speedtest-Datenbudget.",

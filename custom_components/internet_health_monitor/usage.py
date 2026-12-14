@@ -1,4 +1,4 @@
-"""Usage totals: everything IHM has sent since install, kept in HA storage (.github/README.md § Usage Totals)."""
+"""Usage totals: everything IHM has sent since install, kept in HA storage (docs/DATA_AND_USAGE.md § Usage Totals)."""
 
 from __future__ import annotations
 
@@ -74,6 +74,11 @@ class UsageTracker:
         self.totals.downloaded_mb = round(self.totals.downloaded_mb + downloaded_mb, 1)
         self.totals.uploaded_mb = round(self.totals.uploaded_mb + uploaded_mb, 1)
         self._save_now()
+
+    def add_speed_test_pings(self, pings: int) -> None:
+        """Add a test's latency pings to the totals and the polls' base; add_speed_test_data, called next, saves."""
+        self._base.pings += pings
+        self.totals.pings += pings
 
     def _save_now(self) -> None:
         """Write at once: speed tests are rare and their data matters (a direct save, not HA's sliding delay)."""

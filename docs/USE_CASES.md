@@ -21,7 +21,7 @@ traffic) rather than streamed on the LAN; unverified.
 **Who:** The motivating household.
 **Need:** Evidence that latency past the modem rises when the uplink is
 busy.
-**Done when:** First-ISP-hop latency and gateway latency are separate
+**Done when:** Hop 2 latency and gateway latency are separate
 entities, so a history graph shows the hop rising above its idle
 baseline while the gateway stays flat, lined up against the camera's
 streaming state.
@@ -60,9 +60,11 @@ IHM's part is stable entity ids and ms units.
 
 **Who:** A user who wants to know whether the bloat is in the mesh
 Wi-Fi rather than the WAN.
-**Done when:** Gateway latency rising with the ISP hop rising by the
-same amount points to the LAN; ISP hop rising alone points to the WAN.
-Both readings come from the same poll.
+**Done when:** Gateway latency rising with hop 2 rising by the same
+amount points to the LAN; hop 2 rising alone points past the router.
+Both readings come from the same poll, or from the same speed test
+(hop latency during download and upload,
+[ARCHITECTURE_DECISIONS.md § ADR-017](ARCHITECTURE_DECISIONS.md#adr-017-speed-test-latency-measured-as-waveform-measures-it)).
 
 ## UC-9: Tell a problem on the line from one past it
 

@@ -24,7 +24,7 @@
           "hop_ownership": "Desactivado por defecto. Muestra el operador de red (ASN) de cada salto público. Envía esas direcciones de salto (los routers de tu proveedor, no tu propia dirección) al servicio gratuito IP-a-ASN de Team Cymru, a través de tu servidor DNS. Las direcciones privadas y compartidas del proveedor no tienen propietario y nunca se envían.",
           "usage_totals": "Desactivado por defecto. Añade seis sensores de diagnóstico: pings enviados, traceroutes ejecutados, consultas DNS enviadas, pruebas de velocidad ejecutadas y datos de prueba descargados y subidos, contados desde la instalación. El conteo sigue aunque esté desactivado.",
           "long_term_statistics": "Desactivado por defecto. Guarda estadísticas por hora de latencia, jitter, pérdida de paquetes, latencia DNS y resultados de pruebas de velocidad, para tendencias de meses; Home Assistant nunca las borra, así que ocupan unos 10 a 15 MB más en su base de datos cada año. Desactivado, el historial sigue cubriendo los últimos 10 días. Si lo desactivas más tarde, Home Assistant avisa una vez por sensor hasta que borres sus estadísticas en Herramientas para desarrolladores > Estadísticas.",
-          "speed_test_backend": "Desactivado por defecto. Una prueba descarga y sube hasta 10 s en cada sentido con el servicio elegido, que ve tu dirección IP pública. M-Lab publica cada resultado con esa dirección de forma permanente; se te pedirá confirmación. Cloudflare indica que trunca esa dirección a /24 (IPv4) o /48 (IPv6), e IHM no le envía resultados. LibreSpeed usa servidores de voluntarios. IHM no está afiliado a ninguno. La siguiente pantalla define cuándo se ejecutan las pruebas y cuántos datos pueden usar."
+          "speed_test_backend": "Desactivado por defecto. Una prueba descarga y sube hasta 10 s en cada sentido (una descarga de M-Lab hasta 13 s) con el servicio elegido, que ve tu dirección IP pública. M-Lab publica cada resultado con esa dirección de forma permanente; se te pedirá confirmación. Cloudflare indica que trunca esa dirección a /24 (IPv4) o /48 (IPv6), e IHM no le envía resultados. Con LibreSpeed la ven librespeed.org, por su lista de servidores, y cada servidor de voluntarios de la lista. IHM no está afiliado a ninguno. La siguiente pantalla define cuándo se ejecutan las pruebas y cuántos datos pueden usar."
         }
       },
       "reconfigure": {
@@ -49,7 +49,7 @@
           "hop_ownership": "Desactivado por defecto. Muestra el operador de red (ASN) de cada salto público. Envía esas direcciones de salto (los routers de tu proveedor, no tu propia dirección) al servicio gratuito IP-a-ASN de Team Cymru, a través de tu servidor DNS. Las direcciones privadas y compartidas del proveedor no tienen propietario y nunca se envían.",
           "usage_totals": "Desactivado por defecto. Añade seis sensores de diagnóstico: pings enviados, traceroutes ejecutados, consultas DNS enviadas, pruebas de velocidad ejecutadas y datos de prueba descargados y subidos, contados desde la instalación. El conteo sigue aunque esté desactivado.",
           "long_term_statistics": "Desactivado por defecto. Guarda estadísticas por hora de latencia, jitter, pérdida de paquetes, latencia DNS y resultados de pruebas de velocidad, para tendencias de meses; Home Assistant nunca las borra, así que ocupan unos 10 a 15 MB más en su base de datos cada año. Desactivado, el historial sigue cubriendo los últimos 10 días. Si lo desactivas más tarde, Home Assistant avisa una vez por sensor hasta que borres sus estadísticas en Herramientas para desarrolladores > Estadísticas.",
-          "speed_test_backend": "Desactivado por defecto. Una prueba descarga y sube hasta 10 s en cada sentido con el servicio elegido, que ve tu dirección IP pública. M-Lab publica cada resultado con esa dirección de forma permanente; se te pedirá confirmación. Cloudflare indica que trunca esa dirección a /24 (IPv4) o /48 (IPv6), e IHM no le envía resultados. LibreSpeed usa servidores de voluntarios. IHM no está afiliado a ninguno. La siguiente pantalla define cuándo se ejecutan las pruebas y cuántos datos pueden usar."
+          "speed_test_backend": "Desactivado por defecto. Una prueba descarga y sube hasta 10 s en cada sentido (una descarga de M-Lab hasta 13 s) con el servicio elegido, que ve tu dirección IP pública. M-Lab publica cada resultado con esa dirección de forma permanente; se te pedirá confirmación. Cloudflare indica que trunca esa dirección a /24 (IPv4) o /48 (IPv6), e IHM no le envía resultados. Con LibreSpeed la ven librespeed.org, por su lista de servidores, y cada servidor de voluntarios de la lista. IHM no está afiliado a ninguno. La siguiente pantalla define cuándo se ejecutan las pruebas y cuántos datos pueden usar."
         }
       },
       "speed_test": {
@@ -112,7 +112,7 @@
           "hop_ownership": "Desactivado por defecto. Muestra el operador de red (ASN) de cada salto público. Envía esas direcciones de salto (los routers de tu proveedor, no tu propia dirección) al servicio gratuito IP-a-ASN de Team Cymru, a través de tu servidor DNS. Las direcciones privadas y compartidas del proveedor no tienen propietario y nunca se envían.",
           "usage_totals": "Desactivado por defecto. Añade seis sensores de diagnóstico: pings enviados, traceroutes ejecutados, consultas DNS enviadas, pruebas de velocidad ejecutadas y datos de prueba descargados y subidos, contados desde la instalación. El conteo sigue aunque esté desactivado.",
           "long_term_statistics": "Desactivado por defecto. Guarda estadísticas por hora de latencia, jitter, pérdida de paquetes, latencia DNS y resultados de pruebas de velocidad, para tendencias de meses; Home Assistant nunca las borra, así que ocupan unos 10 a 15 MB más en su base de datos cada año. Desactivado, el historial sigue cubriendo los últimos 10 días. Si lo desactivas más tarde, Home Assistant avisa una vez por sensor hasta que borres sus estadísticas en Herramientas para desarrolladores > Estadísticas.",
-          "speed_test_backend": "Desactivado por defecto. Una prueba descarga y sube hasta 10 s en cada sentido con el servicio elegido, que ve tu dirección IP pública. M-Lab publica cada resultado con esa dirección de forma permanente; se te pedirá confirmación. Cloudflare indica que trunca esa dirección a /24 (IPv4) o /48 (IPv6), e IHM no le envía resultados. LibreSpeed usa servidores de voluntarios. IHM no está afiliado a ninguno. La siguiente pantalla define cuándo se ejecutan las pruebas y cuántos datos pueden usar."
+          "speed_test_backend": "Desactivado por defecto. Una prueba descarga y sube hasta 10 s en cada sentido (una descarga de M-Lab hasta 13 s) con el servicio elegido, que ve tu dirección IP pública. M-Lab publica cada resultado con esa dirección de forma permanente; se te pedirá confirmación. Cloudflare indica que trunca esa dirección a /24 (IPv4) o /48 (IPv6), e IHM no le envía resultados. Con LibreSpeed la ven librespeed.org, por su lista de servidores, y cada servidor de voluntarios de la lista. IHM no está afiliado a ninguno. La siguiente pantalla define cuándo se ejecutan las pruebas y cuántos datos pueden usar."
         }
       },
       "speed_test": {
@@ -195,13 +195,13 @@
         "name": "Pérdida de paquetes del salto 1 (puerta de enlace)"
       },
       "hop_2_latency": {
-        "name": "Latencia del salto 2 (proveedor)"
+        "name": "Latencia del salto 2"
       },
       "hop_2_jitter": {
-        "name": "Jitter del salto 2 (proveedor)"
+        "name": "Jitter del salto 2"
       },
       "hop_2_packet_loss": {
-        "name": "Pérdida de paquetes del salto 2 (proveedor)"
+        "name": "Pérdida de paquetes del salto 2"
       },
       "hop_3_latency": {
         "name": "Latencia del salto 3"
@@ -230,7 +230,7 @@
           "ethernet": "Ethernet",
           "wifi": "Wi-Fi",
           "bridge": "Puente",
-          "veth": "Ethernet virtual"
+          "virtual": "Virtual"
         },
         "state_attributes": {
           "interface": {
@@ -326,6 +326,90 @@
       },
       "speed_test_upload_latency": {
         "name": "Prueba de velocidad: latencia en subida",
+        "state_attributes": {
+          "backend": {
+            "name": "Backend"
+          },
+          "server": {
+            "name": "Servidor"
+          },
+          "tested_at": {
+            "name": "Probado el"
+          }
+        }
+      },
+      "speed_test_hop_1_download_latency": {
+        "name": "Latencia del salto 1 en descarga (puerta de enlace)",
+        "state_attributes": {
+          "backend": {
+            "name": "Backend"
+          },
+          "server": {
+            "name": "Servidor"
+          },
+          "tested_at": {
+            "name": "Probado el"
+          }
+        }
+      },
+      "speed_test_hop_1_upload_latency": {
+        "name": "Latencia del salto 1 en subida (puerta de enlace)",
+        "state_attributes": {
+          "backend": {
+            "name": "Backend"
+          },
+          "server": {
+            "name": "Servidor"
+          },
+          "tested_at": {
+            "name": "Probado el"
+          }
+        }
+      },
+      "speed_test_hop_2_download_latency": {
+        "name": "Latencia del salto 2 en descarga",
+        "state_attributes": {
+          "backend": {
+            "name": "Backend"
+          },
+          "server": {
+            "name": "Servidor"
+          },
+          "tested_at": {
+            "name": "Probado el"
+          }
+        }
+      },
+      "speed_test_hop_2_upload_latency": {
+        "name": "Latencia del salto 2 en subida",
+        "state_attributes": {
+          "backend": {
+            "name": "Backend"
+          },
+          "server": {
+            "name": "Servidor"
+          },
+          "tested_at": {
+            "name": "Probado el"
+          }
+        }
+      },
+      "speed_test_hop_3_download_latency": {
+        "name": "Latencia del salto 3 en descarga",
+        "state_attributes": {
+          "backend": {
+            "name": "Backend"
+          },
+          "server": {
+            "name": "Servidor"
+          },
+          "tested_at": {
+            "name": "Probado el"
+          }
+        }
+      },
+      "speed_test_hop_3_upload_latency": {
+        "name": "Latencia del salto 3 en subida",
         "state_attributes": {
           "backend": {
             "name": "Backend"
@@ -434,6 +518,9 @@
       },
       "internet_reachable": {
         "name": "Internet accesible"
+      },
+      "dns_resolving": {
+        "name": "DNS resuelve"
       }
     },
     "button": {
@@ -493,11 +580,11 @@
       "fields": {
         "include_status": {
           "name": "Estado de la red",
-          "description": "Puerta de enlace e internet accesibles, latencia DNS y Actualizar diagnóstico."
+          "description": "Puerta de enlace accesible, Internet accesible, DNS resuelve, latencia DNS y Actualizar diagnóstico."
         },
         "include_hops": {
           "name": "Cada salto",
-          "description": "Una tarjeta por salto con su latencia, jitter y pérdida de paquetes actuales."
+          "description": "La latencia, el jitter y la pérdida de paquetes actuales de cada salto y de la referencia de internet: una tarjeta cada uno o una tabla."
         },
         "hop_layout": {
           "name": "Diseño de saltos",
@@ -505,15 +592,15 @@
         },
         "include_latency": {
           "name": "Gráficos de latencia",
-          "description": "Historial de la latencia de los saltos y, en su propio gráfico, de la latencia DNS."
+          "description": "Historial de la latencia de los saltos y de internet y, en su propio gráfico, de la latencia DNS."
         },
         "include_jitter": {
           "name": "Gráfico de jitter",
-          "description": "Historial del jitter de los saltos."
+          "description": "Historial del jitter de los saltos y de internet."
         },
         "include_packet_loss": {
           "name": "Gráfico de pérdida de paquetes",
-          "description": "Historial de pérdida de paquetes de los saltos."
+          "description": "Historial de pérdida de paquetes de los saltos y de internet."
         },
         "include_speed_test": {
           "name": "Prueba de velocidad",
@@ -535,7 +622,6 @@
     "card_network_path": "Ruta de red",
     "card_hop": "Salto {number}",
     "card_gateway": "Puerta de enlace",
-    "card_isp": "Proveedor",
     "card_internet": "Internet",
     "card_dns": "DNS",
     "card_dns_latency": "Latencia DNS",
@@ -552,6 +638,8 @@
     "card_idle_latency": "Latencia en reposo",
     "card_download_latency": "Latencia en descarga",
     "card_upload_latency": "Latencia en subida",
+    "card_during_download": "{place} en descarga",
+    "card_during_upload": "{place} en subida",
     "card_last_test": "Última prueba",
     "card_run_speed_test": "Ejecutar prueba de velocidad",
     "card_run_confirmation": "¿Ejecutar una prueba de velocidad ahora? Usa toda tu conexión durante unos 20 segundos y sus datos cuentan para tu presupuesto de datos de pruebas de velocidad.",
