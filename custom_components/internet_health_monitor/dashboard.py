@@ -91,16 +91,6 @@ def _graphs(text: Text) -> list[tuple[str, str, list[Row]]]:
     ]
 
 
-def _during(text: Text, direction: str, hop: int) -> str:
-    """A hop's label while *direction* is loaded: "Hop 2 during upload"."""
-    place = _place(text, hop)
-    return (
-        text("card_during_download", place=place)
-        if direction == "download"
-        else text("card_during_upload", place=place)
-    )
-
-
 def _speed_test(text: Text) -> list[Row]:
     """The speed test card's readings."""
     return [
@@ -109,12 +99,6 @@ def _speed_test(text: Text) -> list[Row]:
         ("sensor", "speed_test_idle_latency", text("card_idle_latency")),
         ("sensor", "speed_test_download_latency", text("card_download_latency")),
         ("sensor", "speed_test_upload_latency", text("card_upload_latency")),
-        # Each hop while loaded, in path order, so a rise can be followed to where it starts (ADR-017).
-        *(
-            ("sensor", f"speed_test_hop_{hop}_{direction}_latency", _during(text, direction, hop))
-            for direction in ("download", "upload")
-            for hop in _HOPS
-        ),
     ]
 
 

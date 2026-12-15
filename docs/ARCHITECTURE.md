@@ -294,7 +294,7 @@ charged.
 | `coordinator.py` | `InternetHealthCoordinator`: the 60 s poll and the quick checks. `SpeedTestCoordinator`: the button, automatic tests overnight, every limit, one test at a time, and the stored runs and last result (HA storage `internet_health_monitor.speed_test`). |
 | `config_flow.py` | Setup and options: DNS server, pings per target, internet reference, hop ownership, long-term statistics, usage totals, speed test service; then the speed test settings with their working shown; M-Lab's consent step. One entry per HA. |
 | `entity.py` | Unique ids and the one service device every entity belongs to. |
-| `sensor.py` | Latency, jitter and loss per hop and for the reference; DNS latency; speed test readings, hop latency during download and upload; usage totals; Connection type and Install type. Long-term statistics only with that option on (ADR-013). |
+| `sensor.py` | Latency, jitter and loss per hop and for the reference; DNS latency; speed test readings; usage totals; Connection type and Install type. Long-term statistics only with that option on (ADR-013). |
 | `binary_sensor.py` | Gateway reachable, Internet reachable (not created with the reference Off), DNS resolving. |
 | `button.py` | Refresh diagnostics, Reset network cache (disabled by default), Run speed test. |
 | `dashboard.py`, `services.py`, `card/` | The dashboard card and the `generate_dashboard_card` action, built from one layout ([DASHBOARD_CARD.md](DASHBOARD_CARD.md)). A card failure never stops monitoring. |

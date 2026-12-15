@@ -744,9 +744,10 @@ Measures):
   ADR-023). A reply still out at a phase's end is not counted.
 - **Readings.** The mean per target and phase. The internet
   reference's are the speed test's idle, download and upload latency
-  and their increases. Each hop's loaded means are sensors of their own
-  ("Hop 2 latency during upload"), so a rise can be read along the path
-  (ADR-001 § Wording). An increase below 0 reads 0, as Waveform shows
+  and their increases. Each hop's loaded means are kept in the result
+  and the diagnostics download, not as entities: a router may rate
+  limit echo replies, which can look like latency (R29), so a hop's
+  reading under load does not place the delay by itself. An increase below 0 reads 0, as Waveform shows
   "+0" and hass-speedtest-ookla clamps (R8).
 - **The grade** reads the larger of the internet reference's two
   increases on Waveform's scale (R3). The reference is a host past the

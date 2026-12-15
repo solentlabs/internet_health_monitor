@@ -338,90 +338,6 @@
           }
         }
       },
-      "speed_test_hop_1_download_latency": {
-        "name": "Hop 1 latency during download (gateway)",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Server"
-          },
-          "tested_at": {
-            "name": "Tested at"
-          }
-        }
-      },
-      "speed_test_hop_1_upload_latency": {
-        "name": "Hop 1 latency during upload (gateway)",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Server"
-          },
-          "tested_at": {
-            "name": "Tested at"
-          }
-        }
-      },
-      "speed_test_hop_2_download_latency": {
-        "name": "Hop 2 latency during download",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Server"
-          },
-          "tested_at": {
-            "name": "Tested at"
-          }
-        }
-      },
-      "speed_test_hop_2_upload_latency": {
-        "name": "Hop 2 latency during upload",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Server"
-          },
-          "tested_at": {
-            "name": "Tested at"
-          }
-        }
-      },
-      "speed_test_hop_3_download_latency": {
-        "name": "Hop 3 latency during download",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Server"
-          },
-          "tested_at": {
-            "name": "Tested at"
-          }
-        }
-      },
-      "speed_test_hop_3_upload_latency": {
-        "name": "Hop 3 latency during upload",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Server"
-          },
-          "tested_at": {
-            "name": "Tested at"
-          }
-        }
-      },
       "speed_test_data_used": {
         "name": "Speed test data used",
         "state_attributes": {
@@ -638,8 +554,6 @@
     "card_idle_latency": "Idle latency",
     "card_download_latency": "Download latency",
     "card_upload_latency": "Upload latency",
-    "card_during_download": "{place} during download",
-    "card_during_upload": "{place} during upload",
     "card_last_test": "Last test",
     "card_run_speed_test": "Run speed test",
     "card_run_confirmation": "Run a speed test now? It uses your whole connection for about 20 seconds, and its data counts toward your speed test data budget.",

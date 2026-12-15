@@ -216,7 +216,6 @@ Three per hop, for hops 1 (gateway), 2 (usually your ISP's first router) and 3 (
 | Speed test download, upload | Mbit/s | Test data received or sent per second in the latest test. With a speed test service only |
 | Speed test idle latency | ms | Mean round trip to the internet reference before the test loads the line. Needs the internet reference |
 | Speed test download latency, upload latency | ms | Mean round trip to the internet reference while that direction is loaded. Needs the internet reference |
-| Hop N latency during download, upload | ms | Mean round trip to the hop while that direction is loaded, in the latest test |
 | Speed test data used | MB | Data the latest test used, both directions |
 | Speed test download latency increase, upload latency increase | ms | Loaded minus idle latency in that direction: bufferbloat. See [Bufferbloat](https://github.com/solentlabs/internet_health_monitor/blob/main/docs/SPEED_TESTING.md#bufferbloat) |
 | Speed test bufferbloat grade | | A+ to F on Waveform's scale, from the larger of the two increases. Needs the internet reference |

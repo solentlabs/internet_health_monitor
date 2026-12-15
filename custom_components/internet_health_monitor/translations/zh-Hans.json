@@ -338,90 +338,6 @@
           }
         }
       },
-      "speed_test_hop_1_download_latency": {
-        "name": "第 1 跳下载时延迟（网关）",
-        "state_attributes": {
-          "backend": {
-            "name": "后端"
-          },
-          "server": {
-            "name": "服务器"
-          },
-          "tested_at": {
-            "name": "测试时间"
-          }
-        }
-      },
-      "speed_test_hop_1_upload_latency": {
-        "name": "第 1 跳上传时延迟（网关）",
-        "state_attributes": {
-          "backend": {
-            "name": "后端"
-          },
-          "server": {
-            "name": "服务器"
-          },
-          "tested_at": {
-            "name": "测试时间"
-          }
-        }
-      },
-      "speed_test_hop_2_download_latency": {
-        "name": "第 2 跳下载时延迟",
-        "state_attributes": {
-          "backend": {
-            "name": "后端"
-          },
-          "server": {
-            "name": "服务器"
-          },
-          "tested_at": {
-            "name": "测试时间"
-          }
-        }
-      },
-      "speed_test_hop_2_upload_latency": {
-        "name": "第 2 跳上传时延迟",
-        "state_attributes": {
-          "backend": {
-            "name": "后端"
-          },
-          "server": {
-            "name": "服务器"
-          },
-          "tested_at": {
-            "name": "测试时间"
-          }
-        }
-      },
-      "speed_test_hop_3_download_latency": {
-        "name": "第 3 跳下载时延迟",
-        "state_attributes": {
-          "backend": {
-            "name": "后端"
-          },
-          "server": {
-            "name": "服务器"
-          },
-          "tested_at": {
-            "name": "测试时间"
-          }
-        }
-      },
-      "speed_test_hop_3_upload_latency": {
-        "name": "第 3 跳上传时延迟",
-        "state_attributes": {
-          "backend": {
-            "name": "后端"
-          },
-          "server": {
-            "name": "服务器"
-          },
-          "tested_at": {
-            "name": "测试时间"
-          }
-        }
-      },
       "speed_test_data_used": {
         "name": "测速数据用量",
         "state_attributes": {
@@ -638,8 +554,6 @@
     "card_idle_latency": "空闲延迟",
     "card_download_latency": "下载延迟",
     "card_upload_latency": "上传延迟",
-    "card_during_download": "{place}下载时",
-    "card_during_upload": "{place}上传时",
     "card_last_test": "上次测试",
     "card_run_speed_test": "运行测速",
     "card_run_confirmation": "现在运行测速吗？测速会占用您的整个连接约 20 秒，所用数据计入测速数据预算。",

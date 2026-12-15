@@ -62,9 +62,7 @@ IHM's part is stable entity ids and ms units.
 Wi-Fi rather than the WAN.
 **Done when:** Gateway latency rising with hop 2 rising by the same
 amount points to the LAN; hop 2 rising alone points past the router.
-Both readings come from the same poll, or from the same speed test
-(hop latency during download and upload,
-[ARCHITECTURE_DECISIONS.md § ADR-017](ARCHITECTURE_DECISIONS.md#adr-017-speed-test-latency-measured-as-waveform-measures-it)).
+Both readings come from the same poll.
 
 ## UC-9: Tell a problem on the line from one past it
 

@@ -40,7 +40,6 @@ internet reference need it on:
 | Download, upload | Mbit/s of test data received or sent. No overhead factor is added, so it reads a few percent below the line rate that includes TCP/IP headers |
 | Idle latency | Mean round trip to the internet reference before any load |
 | Download latency, upload latency | Mean round trip to the internet reference while that direction is loaded. Minus idle latency, this is bufferbloat |
-| Hop latency during download, upload | Per hop, 1 to 3: mean round trip while that direction is loaded, so a rise can be read along the path |
 | Data used | Megabytes of test data, both directions, so you can budget a data cap |
 | Ended by, duration | Per direction: `time` if it ran its window (for M-Lab's download, until the server ended it), `data_limit` if its limit stopped it early; and the seconds it was loaded |
 | Latency increase | Per direction, loaded minus idle latency: bufferbloat. 0 when loaded latency is not above idle, as Waveform shows it (REFERENCES.md § R3) |
