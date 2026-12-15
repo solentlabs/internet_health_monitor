@@ -338,90 +338,6 @@
           }
         }
       },
-      "speed_test_hop_1_download_latency": {
-        "name": "Latencia del salto 1 en descarga (puerta de enlace)",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Servidor"
-          },
-          "tested_at": {
-            "name": "Probado el"
-          }
-        }
-      },
-      "speed_test_hop_1_upload_latency": {
-        "name": "Latencia del salto 1 en subida (puerta de enlace)",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Servidor"
-          },
-          "tested_at": {
-            "name": "Probado el"
-          }
-        }
-      },
-      "speed_test_hop_2_download_latency": {
-        "name": "Latencia del salto 2 en descarga",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Servidor"
-          },
-          "tested_at": {
-            "name": "Probado el"
-          }
-        }
-      },
-      "speed_test_hop_2_upload_latency": {
-        "name": "Latencia del salto 2 en subida",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Servidor"
-          },
-          "tested_at": {
-            "name": "Probado el"
-          }
-        }
-      },
-      "speed_test_hop_3_download_latency": {
-        "name": "Latencia del salto 3 en descarga",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Servidor"
-          },
-          "tested_at": {
-            "name": "Probado el"
-          }
-        }
-      },
-      "speed_test_hop_3_upload_latency": {
-        "name": "Latencia del salto 3 en subida",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Servidor"
-          },
-          "tested_at": {
-            "name": "Probado el"
-          }
-        }
-      },
       "speed_test_data_used": {
         "name": "Prueba de velocidad: datos usados",
         "state_attributes": {
@@ -638,8 +554,6 @@
     "card_idle_latency": "Latencia en reposo",
     "card_download_latency": "Latencia en descarga",
     "card_upload_latency": "Latencia en subida",
-    "card_during_download": "{place} en descarga",
-    "card_during_upload": "{place} en subida",
     "card_last_test": "Última prueba",
     "card_run_speed_test": "Ejecutar prueba de velocidad",
     "card_run_confirmation": "¿Ejecutar una prueba de velocidad ahora? Usa toda tu conexión durante unos 20 segundos y sus datos cuentan para tu presupuesto de datos de pruebas de velocidad.",

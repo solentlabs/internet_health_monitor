@@ -17,6 +17,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
@@ -67,7 +68,10 @@ SPEED_SENSORS = [
     "speed_test_download_latency_increase",
     "speed_test_upload_latency_increase",
     "speed_test_bufferbloat_grade",
-    *(f"speed_test_hop_{hop}_{direction}_latency" for hop in (1, 2, 3) for direction in ("download", "upload")),
+]
+# Each hop's latency while loaded stays in the result and diagnostics, not as entities (ADR-017).
+NO_HOP_SENSORS = [
+    f"speed_test_hop_{hop}_{direction}_latency" for hop in (1, 2, 3) for direction in ("download", "upload")
 ]
 
 
@@ -134,6 +138,18 @@ async def test_off_by_default_creates_nothing(hass: HomeAssistant, setup_entry: 
     assert all(entity_id(hass, "sensor", entry, key) is None for key in SPEED_SENSORS)
 
 
+async def test_hop_latency_while_loaded_is_no_entity(hass: HomeAssistant, setup_entry: SetupEntry) -> None:
+    """With a backend, no hop latency while loaded is an entity; one left by an earlier version is removed."""
+    entry = await setup_entry(**CLOUDFLARE)
+    registry = er.async_get(hass)
+    registry.async_get_or_create(
+        "sensor", DOMAIN, f"{entry.entry_id}_speed_test_hop_2_upload_latency", config_entry=entry
+    )
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert all(entity_id(hass, "sensor", entry, key) is None for key in NO_HOP_SENSORS)
+
+
 async def test_never_runs_on_its_own(hass: HomeAssistant, setup_entry: SetupEntry, speed_test: AsyncMock) -> None:
     """With automatic tests off, setup and time passing never start a test; sensors read unknown until one runs."""
     entry = await setup_entry(**CLOUDFLARE)
@@ -170,9 +186,6 @@ STATE_CASES: list[tuple[str, str]] = [
     ("speed_test_download_latency_increase", "36.5"),
     ("speed_test_upload_latency_increase",   "298.0"),
     ("speed_test_bufferbloat_grade",         "d"),
-    ("speed_test_hop_1_download_latency",    "1.4"),
-    ("speed_test_hop_2_upload_latency",      "290.2"),
-    ("speed_test_hop_3_download_latency",    STATE_UNKNOWN),
 ]
 # fmt: on
 
@@ -418,6 +431,8 @@ async def test_diagnostics_include_last_result(
     await _press(hass, entry)
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
     assert diagnostics["speed_test"]["last_result"]["download_mbps"] == 245.6
+    last = diagnostics["speed_test"]["last_result"]
+    assert (last["hop_download_latency_ms"], last["hop_upload_latency_ms"]) == ([1.4, 9.8, None], [1.6, 290.2, 301.5])
     assert DOMAIN in str(diagnostics["speed_test"]["storage_key"])
 
 
@@ -912,6 +927,22 @@ async def test_waiting_for_a_test_counts_from_its_start(
         await press
         assert await waiter
     speed_test.assert_called_once()
+
+
+async def test_poll_measures_after_a_test_overruns(
+    hass: HomeAssistant, setup_entry: SetupEntry, speed_test: AsyncMock, poll: AsyncMock
+) -> None:
+    """A test still running past its timeout stops holding polls: the poll measures anyway."""
+    entry = await setup_entry(**CLOUDFLARE)
+    release = await _hold(speed_test)
+    press = hass.async_create_task(_press(hass, entry))
+    await _started(speed_test)
+    before = poll.await_count
+    with patch("custom_components.internet_health_monitor.coordinator.SPEED_TEST_TIMEOUT_S", 0.01):
+        await entry.runtime_data.coordinator.async_refresh()
+    assert poll.await_count == before + 1  # it did not wait for the test to end
+    release.set()
+    await press
 
 
 async def test_updating_a_speed_test_entity_runs_no_test(

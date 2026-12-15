@@ -72,8 +72,8 @@ On lines above about 500 Mbit/s, the first automatic test reaches its
 data limit within those 4 seconds and is measured whole; later tests
 run past them. An increase reads 0 when loaded latency is not above
 idle, as on Waveform, and grades A+. The two increase sensors show
-which direction set the grade, and the hop latency during download and
-upload shows where along the path a rise starts.
+which direction set the grade. Each hop's latency during download and
+upload is in the diagnostics download.
 
 IHM's results differ from Waveform's and speed.cloudflare.com's for the
 same line. Waveform times web requests to nearby CDN servers and loads

@@ -64,24 +64,6 @@
       "speed_test_upload_latency": {
         "default": "mdi:progress-upload"
       },
-      "speed_test_hop_1_download_latency": {
-        "default": "mdi:progress-download"
-      },
-      "speed_test_hop_1_upload_latency": {
-        "default": "mdi:progress-upload"
-      },
-      "speed_test_hop_2_download_latency": {
-        "default": "mdi:progress-download"
-      },
-      "speed_test_hop_2_upload_latency": {
-        "default": "mdi:progress-upload"
-      },
-      "speed_test_hop_3_download_latency": {
-        "default": "mdi:progress-download"
-      },
-      "speed_test_hop_3_upload_latency": {
-        "default": "mdi:progress-upload"
-      },
       "speed_test_data_used": {
         "default": "mdi:database-arrow-down-outline"
       },

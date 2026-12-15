@@ -338,90 +338,6 @@
           }
         }
       },
-      "speed_test_hop_1_download_latency": {
-        "name": "Latence du saut 1 en téléchargement (passerelle)",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Serveur"
-          },
-          "tested_at": {
-            "name": "Testé le"
-          }
-        }
-      },
-      "speed_test_hop_1_upload_latency": {
-        "name": "Latence du saut 1 en envoi (passerelle)",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Serveur"
-          },
-          "tested_at": {
-            "name": "Testé le"
-          }
-        }
-      },
-      "speed_test_hop_2_download_latency": {
-        "name": "Latence du saut 2 en téléchargement",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Serveur"
-          },
-          "tested_at": {
-            "name": "Testé le"
-          }
-        }
-      },
-      "speed_test_hop_2_upload_latency": {
-        "name": "Latence du saut 2 en envoi",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Serveur"
-          },
-          "tested_at": {
-            "name": "Testé le"
-          }
-        }
-      },
-      "speed_test_hop_3_download_latency": {
-        "name": "Latence du saut 3 en téléchargement",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Serveur"
-          },
-          "tested_at": {
-            "name": "Testé le"
-          }
-        }
-      },
-      "speed_test_hop_3_upload_latency": {
-        "name": "Latence du saut 3 en envoi",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Serveur"
-          },
-          "tested_at": {
-            "name": "Testé le"
-          }
-        }
-      },
       "speed_test_data_used": {
         "name": "Test de débit : données utilisées",
         "state_attributes": {
@@ -638,8 +554,6 @@
     "card_idle_latency": "Latence au repos",
     "card_download_latency": "Latence en téléchargement",
     "card_upload_latency": "Latence en envoi",
-    "card_during_download": "{place} en téléchargement",
-    "card_during_upload": "{place} en envoi",
     "card_last_test": "Dernier test",
     "card_run_speed_test": "Lancer un test de débit",
     "card_run_confirmation": "Lancer un test de débit maintenant ? Il utilise toute votre connexion pendant environ 20 secondes, et ses données comptent dans votre budget de données des tests de débit.",

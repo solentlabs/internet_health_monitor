@@ -338,90 +338,6 @@
           }
         }
       },
-      "speed_test_hop_1_download_latency": {
-        "name": "Hop 1 Latenz beim Download (Gateway)",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Server"
-          },
-          "tested_at": {
-            "name": "Getestet am"
-          }
-        }
-      },
-      "speed_test_hop_1_upload_latency": {
-        "name": "Hop 1 Latenz beim Upload (Gateway)",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Server"
-          },
-          "tested_at": {
-            "name": "Getestet am"
-          }
-        }
-      },
-      "speed_test_hop_2_download_latency": {
-        "name": "Hop 2 Latenz beim Download",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Server"
-          },
-          "tested_at": {
-            "name": "Getestet am"
-          }
-        }
-      },
-      "speed_test_hop_2_upload_latency": {
-        "name": "Hop 2 Latenz beim Upload",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Server"
-          },
-          "tested_at": {
-            "name": "Getestet am"
-          }
-        }
-      },
-      "speed_test_hop_3_download_latency": {
-        "name": "Hop 3 Latenz beim Download",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Server"
-          },
-          "tested_at": {
-            "name": "Getestet am"
-          }
-        }
-      },
-      "speed_test_hop_3_upload_latency": {
-        "name": "Hop 3 Latenz beim Upload",
-        "state_attributes": {
-          "backend": {
-            "name": "Backend"
-          },
-          "server": {
-            "name": "Server"
-          },
-          "tested_at": {
-            "name": "Getestet am"
-          }
-        }
-      },
       "speed_test_data_used": {
         "name": "Speedtest Datenverbrauch",
         "state_attributes": {
@@ -638,8 +554,6 @@
     "card_idle_latency": "Latenz im Leerlauf",
     "card_download_latency": "Latenz beim Download",
     "card_upload_latency": "Latenz beim Upload",
-    "card_during_download": "{place} beim Download",
-    "card_during_upload": "{place} beim Upload",
     "card_last_test": "Letzter Test",
     "card_run_speed_test": "Speedtest ausführen",
     "card_run_confirmation": "Jetzt einen Speedtest ausführen? Er nutzt etwa 20 Sekunden lang deine gesamte Verbindung, und seine Daten zählen zu deinem Speedtest-Datenbudget.",

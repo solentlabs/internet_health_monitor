@@ -477,13 +477,9 @@ async def test_speed_test_part_appears_with_a_backend(hass: HomeAssistant, setup
         {"entity": f"{SENSOR}download", "name": "Download"},
         LAST_TEST,
     )
-    # After the reference's readings, each hop while loaded, in path order: where a rise starts.
+    # The reference's readings end the list; no hop's latency while loaded (ADR-017).
     upload = [row["entity"] for row in speed["entities"]].index(f"{SENSOR}upload_latency")
-    assert speed["entities"][upload + 1 : -1] == [
-        {"entity": f"sensor.internet_health_hop_{hop}_latency_during_{direction}{suffix}", "name": f"{place} {during}"}
-        for direction, during in (("download", "during download"), ("upload", "during upload"))
-        for hop, place, suffix in ((1, "Gateway", "_gateway"), (2, "Hop 2", ""), (3, "Hop 3", ""))
-    ]
+    assert speed["entities"][upload + 1 :] == [LAST_TEST]
     # One test's data use says little on its own; usage totals carry the running total.
     assert f"{SENSOR}data_used" not in {row["entity"] for row in speed["entities"]}
     # Its own button card, as Cable Modem Monitor's Restart: an entities row's button skips the
