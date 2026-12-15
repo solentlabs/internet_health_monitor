@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0b2] - 2026-12-14
+
 ### Removed
 
 - Hop latency during download and upload sensors, added in 0.4.0b1.
