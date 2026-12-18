@@ -102,6 +102,7 @@ words:
   - timespec # struct __kernel_timespec (R37)
   - timespecs
   - timestamping # SO_TIMESTAMPING (R37)
+  - iwlwifi # Intel Wi-Fi driver (R33, R37)
 
   # Network and DNS
   - aiohttp
