@@ -25,11 +25,11 @@ Use cases: [USE_CASES.md](USE_CASES.md) (`UC-<n>`).
 | [016](#adr-016-gateway-hops-and-dns-always-run) | Gateway, hops and DNS always run | Accepted |
 | [017](#adr-017-speed-test-latency-measured-as-waveform-measures-it) | Speed test latency measured as Waveform measures it | Open |
 | [018](#adr-018-card-form-choices-translated-through-undocumented-frontend-behavior) | Card form choices translated through undocumented frontend behavior | Accepted |
-| [019](#adr-019-latency-timed-off-home-assistants-event-loop) | Latency timed off Home Assistant's event loop | Open |
+| [019](#adr-019-latency-timed-off-home-assistants-event-loop) | Latency timed off Home Assistant's event loop | Accepted |
 | [020](#adr-020-hops-past-the-home) | Hops past the home | Open |
 | [021](#adr-021-hops-follow-the-route) | Hops follow the route | Open |
-| [022](#adr-022-connection-type-is-what-the-system-reports) | Connection type is what the system reports | Open |
-| [023](#adr-023-one-kernel-timed-probe-socket-the-ping-command-as-fallback) | One kernel-timed probe socket, the `ping` command as fallback | Open |
+| [022](#adr-022-connection-type-is-what-the-system-reports) | Connection type is what the system reports | Accepted |
+| [023](#adr-023-one-kernel-timed-probe-socket-the-ping-command-as-fallback) | One kernel-timed probe socket, the `ping` command as fallback | Accepted |
 
 ---
 
@@ -779,17 +779,21 @@ traffic (R35), and neither Waveform nor bufferbloat.net's quick test
 measures latency to the host carrying the load (R3, R7). The reference
 is one fixed target for every backend and test.
 
+**Field check** (on the motivating household's HA OS host; grades from
+HA's history over two weeks spanning the change) [V, field
+observation]: the HTTP probes' grades and the component's both
+alternate between A and B, the line's upload increase sitting near B's
+30 ms threshold (R3); the component's latest increase is 21.7 ms, an A.
+The change shifted no grade.
+
 **To settle before Accepted:**
 
-1. A before-and-after on one connection: the grade from the HTTP
-   probes against the component's, so an upgrade shifts no grade
-   unexplained.
-2. The probe rate to hops: routers may rate limit echo replies (R29),
+1. The probe rate to hops: routers may rate limit echo replies (R29),
    so 0.1 s per hop may need to be slower than the reference's.
-3. How the poll after a test knows the queue has drained: a packet
+2. How the poll after a test knows the queue has drained: a packet
    capture of one test on the HA host shows how long sending continues
    after the test ends.
-4. Which IP version the load uses on the HA host: Home Assistant's web
+3. Which IP version the load uses on the HA host: Home Assistant's web
    session allows IPv6 (R36), while IHM pings over IPv4 (ADR-014), so
    the load and the probes may take different paths past the ISP.
 
@@ -832,7 +836,7 @@ in the card depends on it.
 
 ## ADR-019: Latency timed off Home Assistant's event loop
 
-**Status:** Open
+**Status:** Accepted
 
 **Context:** Core times two kinds of reading itself: DNS latency, and
 pings through its own ICMP socket (ADR-023), the bufferbloat
@@ -891,7 +895,8 @@ the event loop the host runs Core on.
 **Status:** Open
 
 **Context:** IHM watches the first three hops by position: hop 1 is the
-gateway, hops 2 and 3 the routers after it. With one router in the home,
+first router a trace finds, usually the gateway (ADR-021), hops 2 and 3
+the routers after it. With one router in the home,
 hops 2 and 3 are the ISP. With more (double NAT, a mesh system that
 routes, a VM or WSL2 behind NAT), the routers in the home take hops 2
 and 3 and the ISP is never pinged: a WSL2 host behind two home routers
@@ -950,7 +955,7 @@ that position.
 
 ## ADR-022: Connection type is what the system reports
 
-**Status:** Open
+**Status:** Accepted
 
 **Context:** Read from an interface name's prefix (`eth`, `wlan`, ...),
 connection type misses names outside the list, which read unknown: `end0` on
@@ -980,16 +985,13 @@ The sensor's states are `wifi`, `bridge`, `virtual`, `ethernet` and
 Links to other devices, such as `device` and `phy80211`, are never
 read (R33).
 
-**To settle before Accepted:** in the beta, `DEVTYPE=wlan` on a real
-Wi-Fi adapter, and the chassis on HA OS hosts.
-
 **Constraint:** No state is inferred from an interface's name.
 
 ---
 
 ## ADR-023: One kernel-timed probe socket, the `ping` command as fallback
 
-**Status:** Open
+**Status:** Accepted
 
 **Context:** The `ping` command reports its own round-trip time (R10),
 but a host may not have it: on NixOS, Home Assistant's service has
@@ -1021,9 +1023,6 @@ the two projects time pings differently.
 the gateway, a far hop and the internet reference. The socket's mean
 round trip and jitter (ADR-009) agree with the `ping` command's: each
 difference is below either method's jitter (REFERENCES.md § R38).
-
-**To settle before Accepted:** kernel send stamps on real adapters
-(REFERENCES.md, Open Verification Item 12).
 
 **Constraint:** On Linux, every reading Core times itself goes through
 the one timed exchange; the socket is used only after the bench shows

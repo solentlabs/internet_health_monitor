@@ -7,36 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.4.0b2] - 2026-12-14
-
-### Removed
-
-- Hop latency during download and upload sensors, added in 0.4.0b1.
-  Each hop's readings stay in the diagnostics download.
-
-## [0.4.0b1] - 2026-12-14
+## [0.4.0] - 2026-12-18
 
 ### Added
 
-- NixOS installation steps in `docs/INSTALL_NIXOS.md`, tested on NixOS
-  26.11.
 - DNS resolving: on while your DNS server answers a lookup, with or
   without an address for the name.
-- Hop latency during download and upload, for hops 1 to 3, so a rise
-  under load can be followed along the path.
+- Each speed test records hop 1 to 3 latency during download and
+  upload, in the diagnostics download.
+- NixOS installation steps in `docs/INSTALL_NIXOS.md`, tested on NixOS
+  26.11.
 
 ### Changed
 
 - Internet reachable now means the internet reference answered a ping.
-  Until now it meant a DNS lookup worked, which DNS resolving now
+  In 0.3.1 it meant a DNS lookup worked, which DNS resolving now
   reports. With the internet reference Off, Internet reachable is
   removed. Automations that use it should check which meaning they
   need.
 - Speed test latency, its increases and the bufferbloat grade come from
   IHM's own pings to the internet reference, the same way for every
   speed test service. With the internet reference Off, a speed test
-  reports throughput and hop latency, with no internet latency and no
-  grade.
+  reports throughput only, with no latency and no grade.
 - Hop 2 is named "Hop 2", without "(ISP)": who runs that router is not
   observed. Existing entity ids keep their `_isp` ending; a new install
   gets `sensor.internet_health_hop_2_latency` and the like.
@@ -49,8 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer needs the `ip` command. Of several default routes it takes the
   one Linux uses, with the lowest metric.
 - Hops follow every trace: each trace sets each hop to the router that
-  answered there, even if the previous one still answers, so a hop no
-  longer stays on a router your traffic stopped passing. A hop with no
+  answered there, even if the previous one still answers. A hop with no
   answer keeps its router.
 - Hop 1 is the first router a trace finds, else the default route's
   gateway, and Gateway reachable pings the default route's gateway,

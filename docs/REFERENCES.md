@@ -691,8 +691,10 @@ read 2026-12-10 for INSTALL_NIXOS.md [V]:
   (`nixos/modules/system/boot/systemd.nix`, `nixos-26.11`), which sets
   `-net.ipv4.ping_group_range = 0 2147483647`
   (<https://github.com/systemd/systemd/blob/main/sysctl.d/50-default.conf>),
-  so any user may open an unprivileged ICMP echo socket [V]. Not yet
-  tested on the VM.
+  so any user may open an unprivileged ICMP echo socket [V]. Tested
+  2026-12-18 on the VM with IHM 0.4.0b2 [V, local test]: as `hass`
+  inside the service, IHM's ping method was `unprivileged_socket`, and
+  48 of 48 readings were timed by the driver's send stamp (R37).
 
 Tested 2026-12-10 [V, local test] on a NixOS 26.11 VM (nixpkgs
 4d32be5ef474), Home Assistant Core 2026.11.3, IHM 0.3.1 installed by
@@ -762,6 +764,12 @@ Linux UAPI header `include/uapi/linux/route.h`, read 2026-12-14 [V]:
   systems that lack an immediate physical chassis". Home Assistant
   reports `chassis` from Supervisor host info only
   (`homeassistant/helpers/system_info.py`) [V].
+- Field results, IHM 0.4.0b2, 2026-12-18 [V, local test]: an HA OS 18.4
+  virtual machine reported chassis `vm` and read `virtual`; on a Dell
+  laptop running Ubuntu 26.04, Intel Wi-Fi (`iwlwifi`) had
+  `DEVTYPE=wlan` and read `wifi`, and Intel Ethernet (`e1000e`) had no
+  `DEVTYPE` and read `ethernet`; a NixOS 26.11 virtual machine running
+  HA Core read `ethernet`, as a VM on a Core install does.
 - Kernel `net/core/net-sysfs.c`
   (<https://github.com/torvalds/linux/blob/master/net/core/net-sysfs.c>),
   read 2026-12-10 [V]: a `wireless` attribute group is added when
@@ -906,8 +914,25 @@ Stamps returned, 2026-12-12 [V, local test]: 20 of 20 DNS queries to
 1.1.1.1 got driver send, scheduler send and receive stamps, over WSL's
 Hyper-V adapter and over a Docker container's virtual Ethernet; an
 unprivileged ICMP socket in a container got 20 of 20 driver send
-stamps to the Docker bridge. Wi-Fi and physical adapters were not
-tested.
+stamps to the Docker bridge.
+
+Field counts, IHM 0.4.0b2's diagnostics, readings timed each way
+[V, local test]:
+
+| Host | Adapter (driver) | Driver | Scheduler | Clock |
+| ------ | ------ | ------ | ------ | ------ |
+| HA OS 18.4 VM, 3.5 days | virtual (`enp0s3`) | 79,215 | 0 | 0 |
+| NixOS 26.11 VM, HA Core | virtual (`ens3`) | 48 | 0 | 0 |
+| Ubuntu 26.04 laptop | Ethernet (`e1000e`) | 30 of 30 echoes | 0 | 0 |
+| Ubuntu 26.04 laptop | Wi-Fi (`iwlwifi`) | 5 | 75 | 0 |
+
+`ethtool -T` lists "software-transmit" for `e1000e` and not for
+`iwlwifi`, so Wi-Fi sends there carry the scheduler stamp. On the
+laptop, Core's socket and `ping -c 10` to each target agreed within
+the readings' jitter. On the HA OS host, hop 1's daily p95 latency was
+1.07 to 1.52 ms with the `ping` command (0.3.x) and 0.76 to 0.79 ms
+with the stamped socket, and its daily p95 jitter 0.77 to 1.31 ms and
+0.34 to 0.37 ms (HA history, 2026-12-01 to 2026-12-18).
 
 ## R38. Linux ICMP sockets
 
@@ -1021,13 +1046,14 @@ Legal Provisions (BCP 78). **Cite only:** text.
 7. Core's ICMP socket against the `ping` command on one Linux host:
    done 2026-12-14, readings agree (R38, ADR-023).
 8. The bufferbloat grade before and after IHM's own probes, on one
-   connection (ADR-017).
+   connection: done 2026-12-18, no grade shift (ADR-017 § Field check).
 9. A packet capture of one speed test on the HA host: whether HTTP
    upload counts bytes handed to the kernel, and how long sending
    continues after a test ends (ADR-017).
 10. `DEVTYPE=wlan` on a real Wi-Fi adapter, and the chassis on HA OS
-    hosts, from the beta (ADR-022, R33).
-11. Unprivileged ICMP for `hass` on the NixOS VM (R31).
-12. Kernel send stamps on real HA hosts, Wi-Fi and physical adapters
-    included: the beta's diagnostics counts of readings timed each way
-    (ADR-019, R37).
+    hosts: done 2026-12-18 (ADR-022, R33).
+11. Unprivileged ICMP for `hass` on the NixOS VM: done 2026-12-18
+    (R31).
+12. Kernel send stamps on real hosts, Wi-Fi and physical adapters
+    included: done 2026-12-18, none fell back to the clock (ADR-019,
+    R37).
